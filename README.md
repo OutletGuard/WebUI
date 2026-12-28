@@ -2,6 +2,8 @@
 
 本目录包含手机风格的网页客户端、桌面串口控制台、二维主机状态图和独立设备 Hook 仿真。仿真 Hook 只在仿真模式生效，不会进入 STM32 固件。
 
+物理台架场景说明见 [`docs/physical_simulator.md`](docs/physical_simulator.md)。场景参考触安样机照片，线路已按工程展示重新整理，不包含风扇或其他参考设备。
+
 ## 运行与验证
 
 ```powershell

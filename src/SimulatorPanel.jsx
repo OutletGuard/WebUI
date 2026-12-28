@@ -3,7 +3,7 @@ import {
   mergeDeviceHookValues,
   normalizeDeviceHookValues,
 } from './deviceHooks'
-import './simulator.css'
+import { PrototypeBoard } from './PrototypeBoard'; import './simulator.css'; export { default as DeviceManagerPanel } from './DeviceManagerPanel'
 
 const readBoolean = (...candidates) => candidates.find(value => typeof value === 'boolean')
 const readNumber = (...candidates) => {
@@ -74,68 +74,6 @@ function StatusLed({ x, y, label, color, active }) {
   </g>
 }
 
-function BoardDiagram({ k1, k2, k1Detail, k2Detail, k1Faulted, k2Faulted, leds, buzzer, mode }) {
-  const hardware = mode === 'hardware'
-  return <svg className="og-board-svg" viewBox="0 0 760 425" role="img" aria-labelledby="og-board-title og-board-description">
-    <title id="og-board-title">触安主机二维状态仿真</title>
-    <desc id="og-board-description">功能路径示意图。K1控制探测支路，K2控制主负载路径，LED和蜂鸣器显示模拟输出状态。</desc>
-    <defs>
-      <linearGradient id="ogBoardGradient" x1="0" x2="1" y1="0" y2="1">
-        <stop offset="0" stopColor="#183b54" />
-        <stop offset="1" stopColor="#0b2237" />
-      </linearGradient>
-    </defs>
-    <rect x="124" y="50" width="520" height="326" rx="23" className="og-board" fill="url(#ogBoardGradient)" />
-    <text x="150" y="76" className="og-board-mark">OUTLETGUARD · V3.0</text>
-    <text x="557" y="76" textAnchor="end" className="og-board-mark og-board-rev">STATE VIEW</text>
-
-    {/* Functional main path from meter through K2 to the load output. */}
-    <path d="M31 137H119M214 137H285" className="og-wire og-wire-base" />
-    <path d="M374 137H714" className={`og-wire og-wire-base ${k2 === true ? 'og-wire-live' : ''}`} />
-    <path d="M31 322H714" className="og-wire og-wire-base" />
-    <path d="M31 137H119M214 137H285M374 137H714" className={`og-wire og-wire-hot ${k2 === true ? 'og-wire-live' : k2 === false ? 'og-wire-muted' : ''}`} />
-    <path d="M263 137V217H282M371 241H397V322" className={`og-wire og-wire-branch ${k1 === true ? 'og-wire-live' : k1 === false ? 'og-wire-muted' : ''}`} />
-    <path d="M31 322H124" className="og-wire og-wire-neutral" />
-    <text x="26" y="119" className="og-svg-port">L · 输入</text>
-    <text x="26" y="348" className="og-svg-port">N · 输入</text>
-    <text x="712" y="119" textAnchor="end" className="og-svg-port">负载输出</text>
-
-    <DeviceBlock x={128} y={105} width={86} title="HLW8032" subtitle="电量计" className="og-meter-block" />
-    <Relay x={285} y={113} name="K2 主继电器" active={k2} detail={k2Detail} faulted={k2Faulted} />
-    <Relay x={192} y={217} name="K1 探测继电器" active={k1} detail={k1Detail} faulted={k1Faulted} />
-    <g className={`og-svg-module ${k1 === true ? 'og-probe-live' : ''}`}>
-      <rect x="302" y="218" width="69" height="47" rx="8" />
-      <path d="M316 231h7l5 20 7-20 7 20 7-20h7" className="og-svg-resistor" />
-      <text x="336" y="281" textAnchor="middle" className="og-svg-micro">Rprobe</text>
-    </g>
-
-    <rect x="401" y="176" width="125" height="87" rx="13" className="og-mcu" />
-    <text x="463.5" y="207" textAnchor="middle" className="og-mcu-name">STM32</text>
-    <text x="463.5" y="227" textAnchor="middle" className="og-svg-micro">G431CBT6</text>
-    <g className="og-mcu-pins">
-      {Array.from({ length: 5 }, (_, i) => <rect key={`left-${i}`} x="395" y={187 + i * 13} width="6" height="4" rx="1" />)}
-      {Array.from({ length: 5 }, (_, i) => <rect key={`right-${i}`} x="526" y={187 + i * 13} width="6" height="4" rx="1" />)}
-    </g>
-    <path d="M214 128H237V97H373V176M511 137V157H535V174M526 219H579V251" className="og-wire og-signal-wire" />
-
-    <DeviceBlock x={548} y={93} width={83} title="USART1" subtitle="计量接收" className="og-uart-block" />
-    <DeviceBlock x={548} y={176} width={83} title="NTA8A01" subtitle="温度模块" className="og-temp-block" />
-    <path d="M579 223v25m-8 0h16m-12 6h8m-5 6h2" className="og-thermistor" />
-    <text x="601" y="260" className="og-svg-micro">NTC</text>
-
-    <StatusLed x={168} y={290} label="绿" color="#39d9a4" active={leds.green} />
-    <StatusLed x={213} y={290} label="黄" color="#ffc24d" active={leds.yellow} />
-    <StatusLed x={258} y={290} label="红" color="#ff6270" active={leds.red} />
-    <g className={`og-buzzer ${buzzer === true ? 'og-buzzing' : ''}`} transform="translate(468 292)">
-      <path d="M0 10h11l14-11v31L11 19H0z" />
-      <path d="M31 8q8 7 0 14m7-20q14 13 0 26" />
-      <text x="0" y="48" className="og-svg-micro">蜂鸣器 {statusText(buzzer, '鸣叫', '静音')}</text>
-    </g>
-    <text x="148" y="357" className="og-board-note">功能关系示意 · 非接线图</text>
-    <text x="626" y="357" textAnchor="end" className="og-board-note">{hardware ? '主机回报 · 无触点反馈' : '所有状态均为仿真'}</text>
-  </svg>
-}
-
 /** 2D functional state view. Input state is read-only and always labelled simulated. */
 export function SimulatorPanel({ state = {}, mode = 'simulation' }) {
   const source = state ?? {}
@@ -160,6 +98,7 @@ export function SimulatorPanel({ state = {}, mode = 'simulation' }) {
   const power = readNumber(readings.powerW, readings.activePowerW, readings.p, meter.powerW)
   const temp = readNumber(readings.temperatureC, readings.tempC, readings.t, temperature.temperatureC)
   const impedance = readNumber(readings.impedanceOhm, source.measurement?.impedanceOhm, source.impedanceOhm)
+  const physical = source.physical ?? {}
   const meterOnline = readBoolean(source.devices?.meterOnline, meter.online)
   const temperatureOnline = readBoolean(source.devices?.temperatureOnline, temperature.online)
   const eventTime = source.simulatedAt ?? source.receivedAt ?? source.updatedAt
@@ -181,13 +120,13 @@ export function SimulatorPanel({ state = {}, mode = 'simulation' }) {
     <header className="og-panel-heading">
       <div>
         <p className="og-eyebrow">硬件状态预览</p>
-        <h2 id="og-simulator-heading">主机二维仿真</h2>
+        <h2 id="og-simulator-heading">物理器件仿真</h2>
       </div>
       <span className={`og-sim-badge ${hardware ? 'og-hardware' : ''}`}><span aria-hidden="true" />{hardware ? '实机状态（主机回报）' : '模拟状态'}</span>
     </header>
     <div className={`og-sim-notice ${hardware ? 'og-hardware' : ''}`} role="note">
       <span className="og-sim-notice-icon" aria-hidden="true">{hardware ? 'LIVE' : 'SIM'}</span>
-      <span>{hardware ? '显示主机回报的命令状态，当前硬件没有继电器触点反馈' : '前端仿真输入与输出，不代表实体开发板反馈'}</span>
+      <span>{hardware ? '显示主机回报的命令状态，当前硬件没有继电器触点反馈' : '按器件拓扑与一阶电热模型计算，不代表实体开发板反馈'}</span>
       <span className="og-sim-time">{sampleTime}</span>
     </div>
     {(health || operating || source.tripRequested) && <div className={`og-sim-assessment ${source.tripRequested ? 'og-assessment-trip' : ''}`}>
@@ -202,7 +141,7 @@ export function SimulatorPanel({ state = {}, mode = 'simulation' }) {
         {activeFaults.map(label => <span key={label} style={{ padding: '3px 7px', border: '1px solid #edc9cb', borderRadius: 999, background: '#fff', fontSize: 10 }}>{label}</span>)}
       </div>
     </div>}
-    <div className="og-board-wrap"><BoardDiagram k1={k1Result.active} k2={k2Result.active} k1Detail={k1Result.detail} k2Detail={k2Result.detail} k1Faulted={k1Result.faulted} k2Faulted={k2Result.faulted} leds={leds} buzzer={buzzer} mode={mode} /></div>
+    <div className="og-board-wrap"><PrototypeBoard physical={physical} k1={k1Result.active} k2={k2Result.active} leds={leds} buzzer={buzzer} pulse={source.pulse} mode={mode} /></div>
     <div className="og-sim-summary">
       <div className="og-sim-reading"><span>电压</span><strong>{formatValue(voltage, 2, ' V')}</strong></div>
       <div className="og-sim-reading"><span>电流</span><strong>{formatValue(current, 3, ' A')}</strong></div>
@@ -226,139 +165,3 @@ export function SimulatorPanel({ state = {}, mode = 'simulation' }) {
 }
 
 export default SimulatorPanel
-
-/**
- * External sensor/output hook controls for the simulator only.
- * `onChange` receives the complete normalized snapshot for controlled parents.
- */
-export function DeviceManagerPanel({ values, onChange, disabled = false }) {
-  const hookValues = normalizeDeviceHookValues(values)
-  const updateGroup = (group, key, value) => {
-    if (disabled) return
-    onChange?.(mergeDeviceHookValues(hookValues, { [group]: { ...hookValues[group], [key]: value } }))
-  }
-  const applyPreset = (patch) => {
-    if (!disabled) onChange?.(mergeDeviceHookValues(hookValues, patch))
-  }
-  const setNumber = (group, key, raw) => {
-    if (raw === '') return
-    updateGroup(group, key, Number(raw))
-  }
-  const reset = () => {
-    if (!disabled) onChange?.(normalizeDeviceHookValues(DEFAULT_DEVICE_HOOK_VALUES))
-  }
-
-  return <section className="og-panel og-manager-panel" aria-labelledby="og-manager-heading">
-    <header className="og-panel-heading">
-      <div>
-        <p className="og-eyebrow">外接模拟输入</p>
-        <h2 id="og-manager-heading">设备管理</h2>
-      </div>
-      <div className="og-manager-header-actions">
-        <span className="og-sim-badge"><span aria-hidden="true" />HOOK</span>
-        <button type="button" className="og-manager-reset" disabled={disabled} onClick={reset}>恢复默认</button>
-      </div>
-    </header>
-    <div className={`og-sim-notice ${disabled ? 'og-manager-locked' : ''}`} role="note">
-      <span className="og-sim-notice-icon" aria-hidden="true">HOOK</span>
-      <span>{disabled ? '实机模式下 hook 不生效，当前展示值不会注入设备' : '仅向前端仿真注入设备状态，不连接或控制实体硬件'}</span>
-    </div>
-
-    <div className={`og-manager-body ${disabled ? 'og-manager-disabled' : ''}`} aria-disabled={disabled}>
-      <section className="og-manager-group" aria-labelledby="og-hook-meter-heading">
-        <h3 id="og-hook-meter-heading"><span className="og-manager-icon">W</span>HLW8032 电量计输入</h3>
-        <div className="og-manager-fields">
-          <label className="og-manager-field">电压 · V
-            <input type="number" min="0" max="300" step="0.01" value={hookValues.meter.voltageV} disabled={disabled} aria-label="模拟电压，伏特" onChange={event => setNumber('meter', 'voltageV', event.target.value)} />
-          </label>
-          <label className="og-manager-field">电流 · A
-            <input type="number" min="0" max="32" step="0.001" value={hookValues.meter.currentA} disabled={disabled} aria-label="模拟电流，安培" onChange={event => setNumber('meter', 'currentA', event.target.value)} />
-          </label>
-          <label className="og-manager-field">有功功率 · W
-            <input type="number" min="0" max="7360" step="0.1" value={hookValues.meter.powerW} disabled={disabled} aria-label="模拟有功功率，瓦特" onChange={event => setNumber('meter', 'powerW', event.target.value)} />
-          </label>
-          <label className="og-manager-field">功率因数 · PF
-            <input type="number" min="0" max="1" step="0.01" value={hookValues.meter.powerFactor} disabled={disabled} aria-label="模拟功率因数" onChange={event => setNumber('meter', 'powerFactor', event.target.value)} />
-          </label>
-        </div>
-        <div className="og-manager-switches">
-          <HookSwitch disabled={disabled} label="模块在线" checked={hookValues.meter.online} onChange={value => updateGroup('meter', 'online', value)} />
-          <HookSwitch disabled={disabled} label="帧校验错误" checked={hookValues.meter.frameError} onChange={value => updateGroup('meter', 'frameError', value)} />
-          <HookSwitch disabled={disabled} label="校准异常" checked={hookValues.meter.calibrationFault} onChange={value => updateGroup('meter', 'calibrationFault', value)} />
-          <HookSwitch disabled={disabled} label="数据陈旧" checked={hookValues.meter.stale} onChange={value => updateGroup('meter', 'stale', value)} />
-        </div>
-      </section>
-
-      <section className="og-manager-group" aria-labelledby="og-hook-temp-heading">
-        <h3 id="og-hook-temp-heading"><span className="og-manager-icon">°C</span>NTA8A01 温度输入</h3>
-        <div className="og-manager-fields">
-          <label className="og-manager-field">探头温度 · °C
-            <input type="number" min="-40" max="200" step="0.1" value={hookValues.temperature.temperatureC} disabled={disabled} aria-label="模拟温度，摄氏度" onChange={event => setNumber('temperature', 'temperatureC', event.target.value)} />
-          </label>
-          <div className="og-manager-field"><span>输入来源</span><output className="og-manager-source">仿真 hook</output></div>
-        </div>
-        <div className="og-manager-switches">
-          <HookSwitch disabled={disabled} label="模块在线" checked={hookValues.temperature.online} onChange={value => updateGroup('temperature', 'online', value)} />
-          <HookSwitch disabled={disabled} label="探头开路" checked={hookValues.temperature.probeOpen} onChange={value => updateGroup('temperature', 'probeOpen', value)} />
-          <HookSwitch disabled={disabled} label="Modbus 超时" checked={hookValues.temperature.timeout} onChange={value => updateGroup('temperature', 'timeout', value)} />
-          <HookSwitch disabled={disabled} label="CRC 错误" checked={hookValues.temperature.crcError} onChange={value => updateGroup('temperature', 'crcError', value)} />
-          <HookSwitch disabled={disabled} label="数据陈旧" checked={hookValues.temperature.stale} onChange={value => updateGroup('temperature', 'stale', value)} />
-        </div>
-      </section>
-
-      <section className="og-manager-group" aria-labelledby="og-hook-measurement-heading">
-        <h3 id="og-hook-measurement-heading"><span className="og-manager-icon">Ω</span>健康测量输入</h3>
-        <div className="og-manager-fields">
-          <label className="og-manager-field">接触阻抗 · Ω
-            <input type="number" min="0" max="5" step="0.01" value={hookValues.measurement.impedanceOhm} disabled={disabled} aria-label="模拟接触阻抗，欧姆" onChange={event => setNumber('measurement', 'impedanceOhm', event.target.value)} />
-          </label>
-          <div className="og-manager-field"><span>结果状态</span><output className={`og-manager-source ${hookValues.measurement.valid ? '' : 'og-invalid-source'}`}>{hookValues.measurement.valid ? '有效' : '无效'}</output></div>
-        </div>
-        <div className="og-manager-switches">
-          <HookSwitch disabled={disabled} label="测量结果有效" checked={hookValues.measurement.valid} onChange={value => updateGroup('measurement', 'valid', value)} />
-        </div>
-      </section>
-
-      <section className="og-manager-group" aria-labelledby="og-hook-output-heading">
-        <h3 id="og-hook-output-heading"><span className="og-manager-icon">IO</span>模拟板级输出</h3>
-        <div className="og-manager-switches">
-          <HookSwitch disabled={disabled} label="K1 探测支路" checked={hookValues.outputs.k1} onChange={value => updateGroup('outputs', 'k1', value)} />
-          <HookSwitch disabled={disabled} label="K2 主负载" checked={hookValues.outputs.k2} onChange={value => updateGroup('outputs', 'k2', value)} />
-          <HookSwitch disabled={disabled} label="绿灯" checked={hookValues.outputs.ledGreen} onChange={value => updateGroup('outputs', 'ledGreen', value)} />
-          <HookSwitch disabled={disabled} label="黄灯" checked={hookValues.outputs.ledYellow} onChange={value => updateGroup('outputs', 'ledYellow', value)} />
-          <HookSwitch disabled={disabled} label="红灯" checked={hookValues.outputs.ledRed} onChange={value => updateGroup('outputs', 'ledRed', value)} />
-          <HookSwitch disabled={disabled} label="蜂鸣器" checked={hookValues.outputs.buzzer} onChange={value => updateGroup('outputs', 'buzzer', value)} />
-        </div>
-      </section>
-
-      <section className="og-manager-group" aria-labelledby="og-hook-fault-heading">
-        <h3 id="og-hook-fault-heading"><span className="og-manager-icon">!</span>通信与继电器故障</h3>
-        <div className="og-manager-switches">
-          <HookSwitch disabled={disabled} label="串口异常" checked={hookValues.faults.serialError} onChange={value => updateGroup('faults', 'serialError', value)} />
-          <HookSwitch disabled={disabled} label="K1 粘连" checked={hookValues.faults.k1Stuck} onChange={value => updateGroup('faults', 'k1Stuck', value)} />
-          <HookSwitch disabled={disabled} label="K1 拒动" checked={hookValues.faults.k1Refused} onChange={value => updateGroup('faults', 'k1Refused', value)} />
-          <HookSwitch disabled={disabled} label="K2 粘连" checked={hookValues.faults.k2Stuck} onChange={value => updateGroup('faults', 'k2Stuck', value)} />
-          <HookSwitch disabled={disabled} label="K2 拒动" checked={hookValues.faults.k2Refused} onChange={value => updateGroup('faults', 'k2Refused', value)} />
-        </div>
-      </section>
-
-      <section className="og-manager-group og-manager-presets" aria-labelledby="og-hook-preset-heading">
-        <h3 id="og-hook-preset-heading"><span className="og-manager-icon">SC</span>快速场景</h3>
-        <div className="og-preset-buttons">
-          <button type="button" disabled={disabled} onClick={() => applyPreset({ meter: { online: false } })}>电量计离线</button>
-          <button type="button" disabled={disabled} onClick={() => applyPreset({ temperature: { probeOpen: true } })}>温度探头开路</button>
-          <button type="button" disabled={disabled} onClick={() => applyPreset({ meter: { powerW: 38, currentA: 0.17 }, temperature: { temperatureC: 78 } })}>低功率高温</button>
-          <button type="button" disabled={disabled} onClick={() => applyPreset({ faults: { k1Refused: true }, outputs: { k1: false } })}>K1 拒动</button>
-        </div>
-      </section>
-    </div>
-    <p className="og-manager-footnote"><strong>模拟安全提示</strong> 这些开关仅生成仿真输入和显示状态。它们不会操作真实继电器，也不会向主机固件注入数据。</p>
-  </section>
-}
-
-function HookSwitch({ label, checked, onChange, disabled = false }) {
-  return <label className="og-manager-switch">
-    <input type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
-    <span>{label}</span>
-  </label>
-}

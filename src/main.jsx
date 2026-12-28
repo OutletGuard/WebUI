@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Alert, Button, ConfigProvider, Modal, Segmented, Tag, Tooltip } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import { Activity, ArrowDownToLine, Cable, CircleHelp, Cpu, PlugZap, ShieldCheck, Usb, Wifi, WifiOff } from 'lucide-react'
 import { Phone } from './Mobile'
 import SimulatorPanel, { DeviceManagerPanel } from './SimulatorPanel'
-import { useDeviceHooks, createDeviceHookSample, mergeDeviceHookValues } from './deviceHooks'
+import { useDeviceHooks } from './deviceHooks'
 import { SerialTransport } from './serialTransport'
 import { fieldBoolean, fieldNumber, fieldText, healthGrade, operatingState } from './fieldMapping'
-import { assessDevice, DEFAULT_DEVICE_CONFIG } from './healthAlgorithm'
+import { DEFAULT_DEVICE_CONFIG } from './healthAlgorithm'
+import { advanceSimulation } from './simulationController'
 import './style.css'
 
 const initialConfig = Object.freeze({
@@ -115,63 +116,36 @@ function App() {
   const [deviceLogHasMore, setDeviceLogHasMore] = useState(true)
   const [deviceLogHasRequested, setDeviceLogHasRequested] = useState(false)
   const [events, setEvents] = useState([])
-  const [simManual, setSimManual] = useState(false)
-  const { values: hookValues, onChange: updateHooks } = useDeviceHooks()
+  const { values: hookValues, onChange: updateHooks, reset: resetHooks } = useDeviceHooks()
+  const simulationRef = useRef(null)
+  if (!simulationRef.current) simulationRef.current = advanceSimulation(null, hookValues, config, 0)
+  const [simSimulation, setSimSimulation] = useState(simulationRef.current)
   const transportRef = useRef(null)
   const [simRows, setSimRows] = useState([])
   const [hardwareRows, setHardwareRows] = useState([])
-  const lastSimTrip = useRef(false)
+  const lastSimTrip = useRef('')
+  const lastSimRowAt = useRef(0)
 
   if (!transportRef.current) transportRef.current = new SerialTransport()
   const transport = transportRef.current
   const serialSupported = transport.supported
-  const simSample = useMemo(() => createDeviceHookSample(hookValues), [hookValues])
-  const simImpedance = Number.isFinite(hookValues.measurement?.impedanceOhm) ? hookValues.measurement.impedanceOhm : 0.18
-  const simBaseline = useMemo(() => ({ impedanceOhm: 0.18, temperatureC: 30 }), [])
-  const simImpedanceSamples = useMemo(() => [
-    ...simRows.filter(row => row.measurementValid !== false && Number.isFinite(row.impedanceOhm)).slice(-2).map(row => row.impedanceOhm),
-    ...(hookValues.measurement.valid ? [simImpedance] : []),
-  ], [simRows, hookValues.measurement.valid, simImpedance])
-  const simAssessment = useMemo(() => assessDevice({
-    voltageV: hookValues.meter.voltageV,
-    currentA: hookValues.meter.currentA,
-    powerW: hookValues.meter.powerW,
-    temperatureC: hookValues.temperature.temperatureC,
-    impedanceOhm: hookValues.measurement.valid ? simImpedance : undefined,
-    impedanceSamples: simImpedanceSamples,
-    meterValid: simSample.devices.meterOnline,
-    temperatureValid: simSample.devices.temperatureOnline,
-    faults: {
-      meterOffline: !simSample.devices.meterOnline || hookValues.faults.serialError,
-      temperatureOpen: hookValues.temperature.probeOpen,
-      temperatureOffline: !simSample.devices.temperatureOnline,
-    },
-  }, simBaseline, config), [hookValues, simImpedance, simImpedanceSamples, simSample, simBaseline, config])
-  const simSafetyActive = simAssessment.tripRequested || !simSample.devices.meterOnline || hookValues.faults.serialError
-  const simWarnActive = simAssessment.health === 'watch' || simAssessment.health === 'degraded' || simAssessment.operating === 'thermal_risk' || !simSample.devices.temperatureOnline
-  const simOutputs = useMemo(() => {
-    const outputs = { ...hookValues.outputs }
-    if (simSafetyActive) Object.assign(outputs, { k1: false, k2: false, ledGreen: false, ledYellow: false, ledRed: true, buzzer: true })
-    else if (simWarnActive) Object.assign(outputs, { ledGreen: false, ledYellow: true, ledRed: false })
-    // Injected relay faults describe the simulated contact result, which may differ from the command.
-    if (hookValues.faults.k1Stuck) outputs.k1 = true
-    else if (hookValues.faults.k1Refused) outputs.k1 = false
-    if (hookValues.faults.k2Stuck) outputs.k2 = true
-    else if (hookValues.faults.k2Refused) outputs.k2 = false
-    return outputs
-  }, [hookValues.outputs, hookValues.faults, simSafetyActive, simWarnActive])
-  const simBoardState = useMemo(() => ({ ...simSample, outputs: simOutputs, health: simAssessment.health, operating: simAssessment.operating, tripRequested: simSafetyActive }),
-    [simSample, simOutputs, simAssessment.health, simAssessment.operating, simSafetyActive])
-
+  const simPhysical = simSimulation.core.last
+  const simSample = simSimulation.board
+  const simBoardState = { ...simSample, pulse: simSimulation.pulse }
+  const simAssessment = simSimulation.assessment
+  const simSafetyActive = Boolean(simSimulation.tripReason)
+  const simImpedance = Number.isFinite(simSimulation.pulse?.impedanceOhm)
+    ? simSimulation.pulse.impedanceOhm
+    : simSample.measurement?.impedanceOhm
   const addEvent = useCallback((text, kind = '设备') => {
     setEvents(previous => [{ time: timeText(), kind, text }, ...previous].slice(0, 40))
   }, [])
 
   useEffect(() => {
-    if (simSafetyActive && !lastSimTrip.current) addEvent('模拟保护条件成立，主机请求断开 K2 并点亮红灯', '仿真保护')
-    lastSimTrip.current = simSafetyActive
-  }, [simSafetyActive, addEvent])
-
+    const reason = simSimulation.tripReason
+    if (reason && lastSimTrip.current !== reason) addEvent('仿真保护锁存：' + reason + '，继电器命令已断开', '仿真保护')
+    lastSimTrip.current = reason
+  }, [simSimulation.tripReason, addEvent])
   const applyHardwareFrame = useCallback(({ frame, receivedAt }) => {
     const { type, fields } = frame
     setProtocolLog(previous => [{ direction: 'rx', at: receivedAt, raw: frame.raw, type, fields }, ...previous].slice(0, 100))
@@ -339,33 +313,39 @@ function App() {
 
   useEffect(() => {
     const now = Date.now()
-    const seed = {
-      v: hookValues.meter.voltageV,
-      i: hookValues.meter.currentA,
-      p: hookValues.meter.powerW,
-      pf: hookValues.meter.powerFactor,
-      t: hookValues.temperature.temperatureC,
-      probe: hookValues.outputs.k1,
-      load: simOutputs.k2,
-      impedanceOhm: hookValues.measurement.valid ? simImpedance : undefined,
-      deltaR: hookValues.measurement.valid ? simImpedance - 0.18 : undefined,
-      measurementValid: hookValues.measurement.valid,
+    if (!lastSimRowAt.current || now - lastSimRowAt.current >= 1000) {
+      lastSimRowAt.current = now
+      const physical = simSample.physical
+      const resistance = simSimulation.pulse?.valid ? simSimulation.pulse.impedanceOhm : undefined
+      const seed = {
+        v: simSample.values.voltageV, i: simSample.values.currentA, p: simSample.values.powerW,
+        pf: simSample.values.powerFactor, t: simSample.values.temperatureC,
+        probe: physical?.relays?.k1?.effective, load: physical?.relays?.k2?.effective,
+        impedanceOhm: resistance,
+        deltaR: Number.isFinite(resistance) ? resistance - 0.18 : undefined,
+        measurementValid: simSimulation.pulse?.valid,
+        physical,
+      }
+      setSimRows(previous => {
+        if (!previous.length) return Array.from({ length: 60 }, (_, index) =>
+          ({ ...seed, time: timeText(now - (59 - index) * 1000), second: now - (59 - index) * 1000 }))
+        return [...previous.slice(-59), { ...seed, time: timeText(now), second: now }]
+      })
     }
-    setSimRows(previous => {
-      if (!previous.length) return Array.from({ length: 60 }, (_, index) => ({ ...seed, time: timeText(now - (59 - index) * 1000), second: now - (59 - index) * 1000 }))
-      return [...previous.slice(-59), { ...seed, time: timeText(now), second: now }]
-    })
-  }, [hookValues, simImpedance])
+  }, [simSimulation, simSample])
 
   useEffect(() => {
-    if (mode !== 'simulation' || simManual) return undefined
-    const timer = setInterval(() => {
-      const ripple = Math.sin(Date.now() / 11000) * 0.16
-      updateHooks({ meter: { voltageV: Number((231.8 + ripple).toFixed(2)), powerW: Number((hookValues.outputs.k2 ? 423 + Math.sin(Date.now() / 7000) * 12 : 0).toFixed(1)), currentA: hookValues.outputs.k2 ? 1.84 : 0.01 }, temperature: { temperatureC: Number((31.6 + Math.sin(Date.now() / 43000) * 0.7).toFixed(1)) } })
-    }, 1000)
+    if (mode !== 'simulation') return undefined
+    const advance = (dtMs = 100) => {
+      const next = advanceSimulation(simulationRef.current, hookValues, config, dtMs)
+      simulationRef.current = next
+      setSimSimulation(next)
+      if (next.core.k1RequestMs >= 800 && hookValues.outputs.k1) updateHooks({ outputs: { k1: false } })
+    }
+    advance(0)
+    const timer = setInterval(() => advance(100), 100)
     return () => clearInterval(timer)
-  }, [mode, simManual, updateHooks, hookValues.outputs.k2])
-
+  }, [mode, hookValues, config, updateHooks])
   const connectDevice = async () => {
     setMode('hardware')
     setHardware(emptyHardware())
@@ -416,12 +396,7 @@ function App() {
         addEvent('接通请求被仿真安全条件拦截', '仿真保护')
         return
       }
-      setSimManual(true)
-      const simulatedContactOn = hookValues.faults.k2Stuck || (enabled && !hookValues.faults.k2Refused)
-      updateHooks({ outputs: { k2: enabled }, meter: {
-        powerW: simulatedContactOn ? 423.1 : 0,
-        currentA: simulatedContactOn ? 1.842 : 0.01,
-      } })
+      updateHooks({ outputs: { k2: enabled } })
       if (hookValues.faults.k2Stuck) addEvent('K2 粘连注入生效，触点保持接通', '仿真故障')
       else if (enabled && hookValues.faults.k2Refused) addEvent('K2 拒动注入生效，触点未接通', '仿真故障')
       else addEvent(enabled ? '模拟 K2 接通' : '模拟 K2 断开', '仿真')
@@ -433,14 +408,25 @@ function App() {
       const reported = fieldBoolean(ack.fields, ['K2'])
       if (reported !== undefined) {
         setHardware(previous => ({ ...previous, outputs: { ...previous.outputs, k2: reported } }))
-        addEvent(`K2 实际 GPIO 命令态为${reported ? '接通' : '断开'}，继电器触点未反馈`, '控制')
+        addEvent('K2 实际 GPIO 命令态为' + (reported ? '接通' : '断开') + '，继电器触点未反馈', '控制')
       } else {
-        addEvent(`K2 ${enabled ? '接通' : '断开'}命令已确认，等待主机状态回报`, '控制')
+        addEvent('K2 ' + (enabled ? '接通' : '断开') + '命令已确认，等待主机状态回报', '控制')
         await sendHardwareCommand('GET_STATUS')
       }
-    } catch (error) { addEvent(`K2 命令未确认：${error.message}`, '错误') }
+    } catch (error) { addEvent('K2 命令未确认：' + error.message, '错误') }
   }
 
+  const clearSimulationTrip = () => {
+    const next = advanceSimulation(simulationRef.current, hookValues, config, 0, true)
+    simulationRef.current = next
+    setSimSimulation(next)
+    if (next.tripReason) {
+      addEvent('保护仍未解除：' + next.tripReason, '仿真保护')
+      return
+    }
+    updateHooks({ outputs: { k1: false, k2: false } })
+    addEvent('已人工确认仿真故障，K1/K2 保持断开', '仿真保护')
+  }
   const clearHardwareFault = async () => {
     try {
       const ack = await sendHardwareCommand('CLEAR_FAULT')
@@ -467,7 +453,7 @@ function App() {
     if (mode === 'simulation') {
       setConfig(next)
       setSettingsSaved(true)
-      setSimManual(true)
+
       addEvent('仿真设置已应用', '仿真设置')
       return
     }
@@ -510,20 +496,17 @@ function App() {
     catch (error) { addEvent(`读取 Flash 日志失败：${error.message}`, '错误') }
   }
 
-  const changeHook = next => {
-    setSimManual(true)
-    updateHooks(next)
-  }
+  const changeHook = next => updateHooks(next)
 
   const sampleTime = Date.now()
   const simCurrent = {
     time: timeText(sampleTime), second: Math.floor(sampleTime / 1000),
-    v: hookValues.meter.voltageV, i: hookValues.meter.currentA, p: hookValues.meter.powerW,
-    pf: hookValues.meter.powerFactor, t: hookValues.temperature.temperatureC,
-    probe: simOutputs.k1, load: simOutputs.k2,
-    impedanceOhm: hookValues.measurement.valid ? simImpedance : undefined,
-    deltaR: hookValues.measurement.valid ? simImpedance - 0.18 : undefined,
-    measurementValid: hookValues.measurement.valid,
+    v: simSample.values.voltageV, i: simSample.values.currentA, p: simSample.values.powerW,
+    pf: simSample.values.powerFactor, t: simSample.values.temperatureC,
+    probe: simPhysical.physical?.relays?.k1?.effective, load: simPhysical.physical?.relays?.k2?.effective,
+    impedanceOhm: simImpedance,
+    deltaR: Number.isFinite(simImpedance) ? simImpedance - 0.18 : undefined,
+    measurementValid: simSimulation.pulse?.valid,
   }
   const hardwareCurrent = hardware.latest ? {
     time: timeText(hardware.latest.receivedAt), second: hardware.latest.receivedAt,
@@ -584,7 +567,7 @@ function App() {
           </div>
           <div className="tool-card manager-slot">
             {mode === 'simulation'
-              ? <DeviceManagerPanel values={hookValues} onChange={changeHook}/>
+              ? <DeviceManagerPanel values={hookValues} onChange={changeHook} onReset={resetHooks} tripped={simSafetyActive} tripReason={simSimulation.tripReason} onClearTrip={clearSimulationTrip}/>
               : <HardwareManager hardware={hardware} linkState={linkState} lastSeen={lastSeen} onClearFault={clearHardwareFault} onRunMeasurement={runHardwareMeasurement}/>}
           </div>
         </div>
