@@ -83,17 +83,22 @@ function roundedPath(points) {
   return path
 }
 
-export function cableGeometry(start, end, guides, radius) {
+export function cableCurve(start, end, guides) {
   const mouth = p => offset(p.position, p.axis, -.009)
   const exit = p => offset(p.position, p.axis, p.straight)
   const points = [mouth(start), exit(start), ...guides, exit(end), mouth(end)].map(p => new THREE.Vector3(...p))
   const path = roundedPath(points)
   // Sample each bend separately. A long straight run must not steal all
   // of the segments from a tiny bend next to a crimp.
-  const steps = path.curves.reduce((n, c) => n + (c.isLineCurve3 ? 1 : 8), 0)
   const samples = path.getPoints(8)
   const curve = new THREE.CatmullRomCurve3(samples)
   curve.getPointAt = (t, target) => curve.getPoint(t, target)
   curve.getTangentAt = (t, target) => curve.getTangent(t, target)
+  return curve
+}
+
+export function cableGeometry(start, end, guides, radius) {
+  const curve = cableCurve(start, end, guides)
+  const steps = Math.max(24, curve.points.length * 8)
   return new THREE.TubeGeometry(curve, steps, radius, 10, false)
 }
