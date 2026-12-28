@@ -1,15 +1,16 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
 const COLORS = Object.freeze({
-  relayBoard: 0x8c3d49,
-  relayBody: 0x2e607b,
-  meterBoard: 0x2d7464,
-  powerBoard: 0x2d7356,
-  hostBoard: 0x17282f,
-  ntaBoard: 0x3a7869,
-  socket: 0xe6e4dd,
-  resistor: 0xb7792d,
+  relayBoard: 0x91b8ca,
+  relayBody: 0x55768a,
+  meterBoard: 0x679d93,
+  powerBoard: 0x719e94,
+  hostBoard: 0x3d5868,
+  ntaBoard: 0x6b9d96,
+  socket: 0xdce6ea,
+  resistor: 0xb49a6d,
   terminal: 0x52636b,
   cableL: 0xb74747,
   cableN: 0x3975bd,
@@ -107,6 +108,15 @@ function addLabelledBox(root, text, position, size, color, textColor = '#405467'
   const item = box(width, height, depth, color, { x, y: height / 2, z, radius: Math.min(.08, width / 5, depth / 5) })
   item.castShadow = true
   root.add(item)
+  const inset = box(width * .88, .018, depth * .84, 0xdfeaf1, { x, y: height + .018, z, radius: Math.min(.06, width / 6, depth / 6) })
+  inset.castShadow = true
+  root.add(inset)
+  if (width > .55 && depth > .5) {
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const screw = cylinder(.022, .012, 0x7f99a6, { x: x + dx * (width / 2 - .1), y: height + .045, z: z + dz * (depth / 2 - .1), segments: 12, material: { metalness: .55, roughness: .32 } })
+      root.add(screw)
+    }
+  }
   const title = makeLabel(text, textColor, [Math.max(.42, width * .7), .2, 1])
   title.position.set(x, height + .13, z)
   root.add(title)
@@ -117,17 +127,23 @@ function createScene({ physical = {}, outputs = {} }) {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0xf3f6f8)
   scene.fog = new THREE.Fog(0xf3f6f8, 15, 25)
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c5cf, 2.4))
-  const key = new THREE.DirectionalLight(0xffffff, 2.2)
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c5cf, 1.75))
+  const key = new THREE.DirectionalLight(0xffffff, 3.0)
   key.position.set(-4, 8, 6)
   key.castShadow = true
-  key.shadow.mapSize.set(1024, 1024)
+  key.shadow.mapSize.set(2048, 2048)
+  key.shadow.camera.left = -8
+  key.shadow.camera.right = 8
+  key.shadow.camera.top = 8
+  key.shadow.camera.bottom = -8
+  key.shadow.bias = -.0004
   scene.add(key)
   const fill = new THREE.DirectionalLight(0xdceaff, .8)
   fill.position.set(6, 4, -5)
+  fill.intensity = .45
   scene.add(fill)
 
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(12, 7), new THREE.ShadowMaterial({ color: 0x5c6e7a, opacity: .11 }))
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(12, 7), new THREE.ShadowMaterial({ color: 0x526979, opacity: .18 }))
   ground.rotation.x = -Math.PI / 2
   ground.position.y = -.015
   ground.receiveShadow = true
@@ -248,6 +264,12 @@ function createScene({ physical = {}, outputs = {} }) {
   root.scale.setScalar(1.08)
   root.position.x = -.3
   root.position.y = .02
+  root.traverse(object => {
+    if (object.isMesh) {
+      object.castShadow = true
+      object.receiveShadow = true
+    }
+  })
   return { scene, root, dynamic }
 }
 
@@ -270,6 +292,7 @@ function updateScene(dynamic, physical = {}, outputs = {}) {
 export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation' }) {
   const hostRef = useRef(null)
   const sceneRef = useRef(null)
+  const viewRef = useRef(null)
   useEffect(() => {
     const host = hostRef.current
     if (!host) return undefined
@@ -294,6 +317,17 @@ export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation'
     camera.position.set(6.3, 6.4, 8.8)
     camera.lookAt(-.25, 0, .9)
     sceneData.scene.add(camera)
+    const controls = new OrbitControls(camera, renderer.domElement)
+    controls.enableDamping = true
+    controls.dampingFactor = .08
+    controls.enablePan = false
+    controls.minZoom = .72
+    controls.maxZoom = 2.3
+    controls.minPolarAngle = .35
+    controls.maxPolarAngle = 1.35
+    controls.target.set(-.25, 0, .9)
+    controls.update()
+    viewRef.current = { camera, controls }
     const resize = () => {
       const width = Math.max(320, host.clientWidth)
       const height = Math.max(220, host.clientHeight)
@@ -313,6 +347,7 @@ export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation'
     let frame = 0
     const animate = () => {
       frame = requestAnimationFrame(animate)
+      controls.update()
       renderer.render(sceneData.scene, camera)
     }
     animate()
@@ -328,13 +363,38 @@ export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation'
       })
       renderer.dispose()
       sceneRef.current = null
+      controls.dispose()
+      viewRef.current = null
       host.replaceChildren()
     }
   }, [])
   useEffect(() => {
     if (sceneRef.current) updateScene(sceneRef.current.dynamic, physical, outputs)
   }, [physical, outputs, mode])
-  return <div className="og-rig-3d" ref={hostRef} role="img" aria-label="触安 V3.0 三维器件仿真" />
+  const changeZoom = factor => {
+    const view = viewRef.current
+    if (!view) return
+    view.camera.zoom = Math.min(view.controls.maxZoom, Math.max(view.controls.minZoom, view.camera.zoom * factor))
+    view.camera.updateProjectionMatrix()
+  }
+  const resetView = () => {
+    const view = viewRef.current
+    if (!view) return
+    view.camera.position.set(6.3, 6.4, 8.8)
+    view.camera.zoom = 1
+    view.controls.target.set(-.25, 0, .9)
+    view.controls.update()
+    view.camera.updateProjectionMatrix()
+  }
+  return <div className="og-rig-3d" role="img" aria-label="触安 V3.0 三维器件仿真">
+    <div className="og-rig-canvas" ref={hostRef} />
+    <div className="og-rig-tools" aria-label="三维视角控制">
+      <button type="button" onClick={() => changeZoom(1.18)} aria-label="放大">+</button>
+      <button type="button" onClick={() => changeZoom(.85)} aria-label="缩小">−</button>
+      <button type="button" onClick={resetView} aria-label="复位视角">复位</button>
+    </div>
+    <span className="og-rig-hint">拖拽旋转 · 滚轮缩放</span>
+  </div>
 }
 
 export default PhysicalRig3D
