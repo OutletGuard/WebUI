@@ -29,8 +29,8 @@
 .og-sim-notice.og-manager-locked .og-sim-notice-icon { background: #a27b1e; }
 .og-sim-time { margin-left: auto; color: #788ca3; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .og-board-wrap { min-width: 0; padding: 0 11px; background: linear-gradient(180deg, #f8fbff 0%, #fff 100%); }
-.og-rig-wrap { min-width: 0; padding: 4px 5px 2px; background: linear-gradient(180deg, #f6f8f8, #fff); }
-.og-rig-svg { display: block; width: 100%; height: auto; overflow: visible; border-radius: 12px; }
+.og-rig-wrap { width: 68%; max-width: 720px; min-width: 0; padding: 3px 5px 0; background: transparent; }
+.og-rig-svg { display: block; width: 100%; height: auto; overflow: visible; }
 .rig-current { animation: rig-ac-current 550ms linear infinite; }
 @keyframes rig-ac-current { to { stroke-dashoffset: -60; } }
 @media (prefers-reduced-motion: reduce) { .rig-current { animation: none; } }
@@ -142,6 +142,7 @@
 .og-manager-footnote strong { color: #946900; }
 
 @media (max-width: 900px) {
+  .og-rig-wrap { width: 100%; max-width: 720px; }
   .og-board-svg { max-height: none; }
   .og-sim-reading { padding-inline: 7px; }
   .og-sim-footer { padding-inline: 15px; }

@@ -141,7 +141,7 @@ export function SimulatorPanel({ state = {}, mode = 'simulation' }) {
         {activeFaults.map(label => <span key={label} style={{ padding: '3px 7px', border: '1px solid #edc9cb', borderRadius: 999, background: '#fff', fontSize: 10 }}>{label}</span>)}
       </div>
     </div>}
-    <div className="og-board-wrap"><PrototypeBoard physical={physical} k1={k1Result.active} k2={k2Result.active} leds={leds} buzzer={buzzer} pulse={source.pulse} mode={mode} /></div>
+    <div className="og-board-wrap"><PrototypeBoard physical={physical} k1={k1Result.active} k2={k2Result.active} leds={leds} buzzer={buzzer} mode={mode} /></div>
     <div className="og-sim-summary">
       <div className="og-sim-reading"><span>电压</span><strong>{formatValue(voltage, 2, ' V')}</strong></div>
       <div className="og-sim-reading"><span>电流</span><strong>{formatValue(current, 3, ' A')}</strong></div>

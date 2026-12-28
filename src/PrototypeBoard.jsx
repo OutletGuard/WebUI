@@ -6,7 +6,6 @@ const raised = { filter: finish('shadow') }
 
 function Materials() {
   const finishes = {
-    wood: ['#ffedcd', '#f4d8ac', '#f9e3be', '#eccea1'],
     steel: ['#797c79', '#eef1eb', '#fff', '#a8afb1', '#596167', '#c4cccd'],
     brass: ['#8e530f', '#fbd575', '#fff4af', '#d99932', '#774109', '#f8c46b'],
     black: ['#52565b', '#272a30', '#15171a'], navy: ['#30353a', '#181f25', '#141b20'],
@@ -26,9 +25,6 @@ function Materials() {
     <filter id="rig-cable" x="-10%" y="-20%" width="125%" height="150%" colorInterpolationFilters="sRGB">
       <feDropShadow dx="2" dy="4" stdDeviation="2.1" floodColor="#27180a" floodOpacity=".5"/>
     </filter>
-    <pattern id="rig-grain" width="1060" height="164" patternUnits="userSpaceOnUse">
-      {repeat(64, i => <path key={i} d={`M0 ${i*2.6} q${130+i%3*60} ${Math.sin(i)*10} 440 0t620 0`}
-        fill="none" stroke={i % 3 ? '#9a652b' : '#fff'} opacity={i%4 === 1 ? .13 : .07} strokeWidth={i%5*.38+.25}/>)}</pattern>
     <pattern id="rig-holes" width="12" height="12" patternUnits="userSpaceOnUse">
       <rect x="3" y="3" width="6" height="6" rx="1" fill="#c6c4ba" stroke="#fff"/>
       <rect x="4" y="4" width="4" height="4" rx=".7" fill="#454440"/>
@@ -42,11 +38,6 @@ function Materials() {
       <circle r="8" fill="url(#rig-steel)" stroke="#faf9ef" transform="rotate(73)"/><path d="M-5 0H5M0-5V5" stroke="#333536" strokeWidth="2.6" transform="rotate(32)"/></g>
     <g id="rig-stud"><path d="M-8 0l4-7h8l4 7-4 7h-8Z" fill="url(#rig-brass)" stroke="#744104"/><circle r="4" fill="url(#rig-brass)" stroke="#714b24"/><circle r="2" fill="#593915"/></g>
   </defs>
-}
-
-function Screws({ x, y, w, h, large = false }) {
-  return [[x,y],[x+w,y],[x,y+h],[x+w,y+h]].map(([cx,cy], i) =>
-    <use key={i} href={large ? '#rig-screw' : '#rig-stud'} transform={`translate(${cx} ${cy}) rotate(${i*57})`}/> )
 }
 
 function Chip({ x, y, w, h, pins, label, square = false }) {
@@ -132,20 +123,6 @@ function Socket({ voltage, fault }) {
     </g>)}
     <text x="67.5" y="122" fontSize="10" fontWeight="bold" textAnchor="middle" letterSpacing="1.8" fill="#87847d">AC OUT</text>
     {voltage > 0 && <rect x="4" y="4" width="127" height="127" rx="6" fill="none" stroke={fault ? '#db271b' : '#f5ae31'} strokeWidth="3" opacity=".88"/>}
-  </g>
-}
-
-function ControlTerminalPanel({ x, y, physical }) {
-  return <g transform={`translate(${x} ${y})`} {...raised}>
-    <rect x="-4" y="4" width="220" height="156" rx="8" fill="#596269"/>
-    <rect width="214" height="156" rx="7" fill={finish('ceramic')} stroke="#c5cbc8" strokeWidth="2"/>
-    <text x="14" y="21" fill="#4b5558" fontSize="9" fontWeight="800">LOW-VOLTAGE CONTROL TERMINALS</text>
-    <path d="M14 30h186" stroke="#aeb6b4"/>
-    {[['K1 COIL','#db4b39'],['K2 COIL','#db4b39'],['HLW USART','#2d78b8'],['NTA8A01','#2b875d'],['LED / BZ1','#a26d1d']].map(([label,color], i) => <g key={label} transform={`translate(19 ${48+i*20})`}>
-      <circle r="6" fill={color} stroke="#fff" strokeWidth="1.5"/><text x="14" y="4" fill="#4a555b" fontSize="8" fontWeight="700">{label}</text>
-      <line x1="105" x2="186" stroke={color} strokeWidth="2"/><circle cx="190" r="5" fill="#d7d8d1" stroke="#636966"/>
-    </g>)}
-    <text x="14" y="149" fill="#777f7c" fontSize="7">端子排重排 · 不复原照片中的跨接乱线</text>
   </g>
 }
 
@@ -340,70 +317,18 @@ function Harness({ physical }) {
   </g>
 }
 
-function PhysicalBadges({ physical, k1, k2, pulse }) {
-  const p = physical || {}
-  const current = Number.isFinite(p.totalCurrentA) ? p.totalCurrentA.toFixed(2) : '--'
-  const voltage = Number.isFinite(p.voltageV) ? p.voltageV.toFixed(1) : '--'
-  return <g>
-    <g transform="translate(520 240)">
-      <rect width="202" height="30" rx="8" fill="#122531" opacity=".93" stroke="#efebcf"/>
-      <circle cx="12" cy="15" r="5" fill={p.sourceVoltageV > 0 ? '#ffd148' : '#748079'}/>
-      <text x="25" y="19" fill="#f7f5e8" fontSize="11" fontWeight="700">母线 {p.sourceVoltageV > 0 ? p.sourceVoltageV.toFixed(1) : '0.0'} V</text>
-      <text x="117" y="19" fill="#d7ece9" fontSize="10">计量 {voltage} V · {current} A</text>
-    </g>
-    <g transform="translate(260 612)">
-      <rect width="524" height="35" rx="9" fill="#20292b" opacity=".95" stroke="#f4e4bc"/>
-      <text x="14" y="15" fill="#fff" fontSize="9" fontWeight="700">实际导通拓扑</text>
-      <text x="14" y="29" fill="#e5ddc9" fontSize="9">L → 熔断器 → K1 → KSD9700 → Rprobe ⇢ I+ → HLW采样 → N</text>
-      <text x="276" y="15" fill="#e5ddc9" fontSize="9">L → 熔断器 → K2 → 五孔插座负载 ⇢ I+ → HLW采样 → N</text>
-    </g>
-    <g transform="translate(741 105)">
-      <rect width="256" height="55" rx="10" fill="#17232b" opacity=".94" stroke={p.thermalCutoutOpen ? '#eb473c' : '#e8dfca'} strokeWidth={p.thermalCutoutOpen ? 3 : 1}/>
-      <text x="13" y="20" fill="#fff" fontSize="10" fontWeight="700">K1 探测保护链路</text>
-      <circle cx="15" cy="39" r="4" fill={k1 === true ? '#2fe590' : '#777e79'}/>
-      <text x="25" y="43" fill="#e6eee7" fontSize="9">K1 {k1 === true ? '吸合' : k1 === false ? '释放' : '状态未知'}</text>
-      <circle cx="108" cy="39" r="4" fill={p.thermalCutoutOpen ? '#ff3939' : '#38d28b'}/>
-      <text x="118" y="43" fill="#e6eee7" fontSize="9">KSD {p.thermalCutoutOpen ? '断开' : '闭合'}</text>
-      <circle cx="202" cy="39" r="4" fill={p.topology?.probeBranch ? '#ffc445' : '#767c7a'}/>
-      <text x="212" y="43" fill="#e6eee7" fontSize="9" textAnchor="start">{p.topology?.probeBranch ? '通' : '断'}</text>
-    </g>
-    <g transform="translate(741 172)">
-      <rect width="256" height="52" rx="9" fill="#1c282e" opacity=".94" stroke="#d8c99b"/>
-      <text x="12" y="17" fill="#fff" fontSize="9" fontWeight="700">叠加载荷测量 · 最大 800 ms</text>
-      <circle cx="16" cy="36" r="4" fill={pulse?.status === 'success' ? '#39da94' : pulse?.status === 'failed' ? '#f14348' : pulse?.status === 'running' ? '#ffd448' : '#79817c'}/>
-      <text x="26" y="40" fill="#eef1e9" fontSize="8.5">{pulse?.status === 'success' ? '测量有效' : pulse?.status === 'failed' ? pulse.reason : pulse?.status === 'running' ? '等待稳定样本' : '等待测量请求'}</text>
-      <text x="249" y="40" fill="#dfe6df" fontSize="8" textAnchor="end">{pulse?.status === 'success' && Number.isFinite(pulse.impedanceOhm) ? `R ${pulse.impedanceOhm.toFixed(3)} Ω` : `脉冲 ${Math.min(800, pulse?.elapsedMs || 0)} ms`}</text>
-    </g>
-    <g transform="translate(31 680)">
-      <text fill="#fcf1d8" fontSize="9">电气路径按器件拓扑计算 · 线缆和器件位置为参考照片的示意复原</text>
-      <text x="1019" textAnchor="end" fill="#fcf1d8" fontSize="9">K1 {p.probePowerW > 0 ? `${p.probePowerW.toFixed(0)} W` : '0 W'}  ·  K2 {p.loadPowerW > 0 ? `${p.loadPowerW.toFixed(0)} W` : '0 W'}  ·  Rc损耗 {p.contactLossW?.toFixed(2) ?? '0.00'} W</text>
-    </g>
-  </g>
-}
-
 /** SVG scene assembled from project photographs and the V3 electrical topology. */
 export const PrototypeBoard = memo(function PrototypeBoard({
-  physical = {}, leds = {}, buzzer = false, k1, k2, pulse, mode = 'simulation',
+  physical = {}, leds = {}, buzzer = false, k1, k2, mode = 'simulation',
 }) {
   const p = physical || {}
   const sensorOnline = p.temperatureOnline
-  const relayDetail = state => state === true ? '闭合' : state === false ? '断开' : '未知'
   return <div className="og-rig-wrap">
     <svg className="og-rig-svg" viewBox="0 0 1080 700" role="img"
       aria-labelledby="og-rig-title og-rig-desc">
       <title id="og-rig-title">触安 V3.0 实物台架物理状态仿真</title>
-      <desc id="og-rig-desc">木质安装板上的真实布局复原，含五孔插座、双继电器、两只并联铝壳探测电阻、HLW8032、隔离电源、STM32G431、温度探头和电气支路。支路导通、计量、温度和保护状态由工程物理模型驱动。</desc>
+      <desc id="og-rig-desc">触安 V3.0 实物器件布局，含五孔插座、双继电器、两只并联铝壳探测电阻、HLW8032、隔离电源、STM32G431 和温度探头。支路导通和温升由工程物理模型驱动。</desc>
       <Materials/>
-      <rect width="1080" height="700" fill="#b1a59a"/>
-      <path d="M0 0H1080V700H0Z" fill="url(#rig-wood)" opacity=".22"/>
-      <g transform="translate(0 7)" filter={finish('shadow')}>
-        <rect x="21" y="15" width="1038" height="657" rx="16" fill="#b48750"/>
-        <rect x="21" y="9" width="1038" height="658" rx="14" fill={finish('wood')} stroke="#dac293" strokeWidth="2"/>
-        <rect x="22" y="10" width="1036" height="656" rx="14" fill="url(#rig-grain)" stroke="#fff7e1" strokeOpacity=".75"/>
-        <Screws large x={44} y={33} w={992} h={610}/>
-        <text x="70" y="51" fill="#76532f" fontSize="13" fontWeight="800" letterSpacing="2">OUTLETGUARD  V3.0  ·  原型台架布局</text>
-        <text x="932" y="51" fill="#76532f" fontSize="10" fontWeight="700">REROUTED ENGINEERING RIG</text>
-      </g>
       <g transform="translate(0 7)">
         <Harness physical={p}/>
         <InputParts heat physical={p}/>
@@ -412,7 +337,6 @@ export const PrototypeBoard = memo(function PrototypeBoard({
         <MeterBoard x={310} y={451} physical={p}/>
         <DualRelay x={286} y={79} physical={p}/>
         <DevBoard x={550} y={278} leds={leds} buzzer={buzzer} physical={p}/>
-        <ControlTerminalPanel x={782} y={351} physical={p}/>
         <SensorProbe x={977} y={207} temperature={p.boardTempC} online={sensorOnline}/>
         <g transform="translate(786 274)" {...raised}>
           <rect x="-6" y="-4" width="86" height="56" rx="6" fill="url(#rig-ceramic)" stroke="#777"/>
@@ -420,7 +344,6 @@ export const PrototypeBoard = memo(function PrototypeBoard({
           <circle cx="7" cy="12" r="3" fill="url(#rig-brass)"/><circle cx="66" cy="32" r="3" fill="url(#rig-brass)"/>
           <text x="39" y="46" textAnchor="middle" fontSize="7" fill="#605a50">NTA8A01 RS232</text>
         </g>
-        <PhysicalBadges physical={p} k1={k1} k2={k2} pulse={pulse}/>
         <g transform="translate(866 220)">
           <rect x="-9" y="-8" width="160" height="28" rx="6" fill="#fbf8ea" opacity=".9"/>
           <text x="0" y="11" fill="#526057" fontSize="9" fontWeight="700">插座实际负载由 K2 供电</text>
