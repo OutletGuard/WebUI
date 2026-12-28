@@ -1,4 +1,5 @@
 import './simulator.css'
+import PhysicalRig3D from './PhysicalRig3D'
 
 export { default as DeviceManagerPanel } from './DeviceManagerPanel'
 
@@ -89,6 +90,7 @@ export function SimulatorPanel({ state = {}, mode = 'simulation' }) {
         {activeFaults.map(label => <span key={label} style={{ padding: '3px 7px', border: '1px solid #edc9cb', borderRadius: 999, background: '#fff', fontSize: 10 }}>{label}</span>)}
       </div>
     </div>}
+    <PhysicalRig3D physical={source.physical} outputs={outputs} mode={mode} />
     <div className="og-sim-summary">
       <div className="og-sim-reading"><span>电压</span><strong>{formatValue(voltage, 2, ' V')}</strong></div>
       <div className="og-sim-reading"><span>电流</span><strong>{formatValue(current, 3, ' A')}</strong></div>

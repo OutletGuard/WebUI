@@ -8,4 +8,6 @@ if (/<script\b[^>]*\bsrc=["']/i.test(html) || !html.includes('<script') || /<img
 const notices = await readFile(new URL('./dist/licenses.md', import.meta.url), 'utf8')
 const text = notices.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
 const standalone = html.replace('</body>', () => '<template id="licenses">' + text + '</template></body>')
+  .replace(/[ \t]+$/gm, '')
+  .replace(/^ +\t/gm, '\t')
 await writeFile(new URL('./index.html', import.meta.url), standalone)

@@ -28,6 +28,8 @@
 .og-sim-notice.og-manager-locked { color: #765d21; border-color: #eddba8; background: #fffbec; }
 .og-sim-notice.og-manager-locked .og-sim-notice-icon { background: #a27b1e; }
 .og-sim-time { margin-left: auto; color: #788ca3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.og-rig-3d { width: calc(100% - 22px); height: 300px; margin: 0 11px 8px; overflow: hidden; border-radius: 14px; background: #f3f6f8; }
+.og-rig-3d canvas { display: block; width: 100%; height: 100%; }
 .og-sim-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; margin: 1px 16px 0; padding: 10px 0; border-top: 1px solid #e9eff5; }
 .og-sim-reading { min-width: 0; padding: 0 11px; }
 .og-sim-reading + .og-sim-reading { border-left: 1px solid #e6edf4; }
@@ -73,6 +75,7 @@
 @media (max-width: 900px) {
   .og-sim-reading { padding-inline: 7px; }
   .og-sim-footer { padding-inline: 15px; }
+  .og-rig-3d { height: 260px; }
 }
 
 @media (max-width: 560px) {
@@ -80,6 +83,7 @@
   .og-sim-notice { flex-wrap: wrap; margin-inline: 11px; font-size: 10px; }
   .og-sim-time { width: 100%; margin-left: 34px; }
   .og-sim-summary { margin-inline: 9px; }
+  .og-rig-3d { width: calc(100% - 8px); height: 238px; margin-inline: 4px; border-radius: 11px; }
   .og-sim-reading { padding-inline: 5px; }
   .og-sim-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 9px; }
   .og-sim-reading:nth-child(4) { border-left: 0; }
