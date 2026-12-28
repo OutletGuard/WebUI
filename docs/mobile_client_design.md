@@ -157,7 +157,7 @@ type DeviceViewState = {
 4. `protocol` 负责 framing、编码、校验、请求 ID、超时和版本协商。
 5. `store` 维护连接状态、设备快照、历史环形缓冲、设置草稿、命令 pending 和事件记录。
 6. `features` 分别实现连接向导、概览、趋势、记录、设置和调试。
-7. `layout` 在桌面宽屏提供左侧手机预览、右上仿真 2D、右下模拟设备管理。窄屏隐藏桌面工具区，只显示移动客户端主流程。
+7. `layout` 在桌面宽屏左侧显示手机预览，右侧显示设备状态、设备管理和日志。窄屏隐藏桌面工具区，只显示移动客户端主流程。
 
 通过一个 `DeviceAdapter` 接口隔离真机与仿真，例如 `connect`、`disconnect`、`subscribe`、`getSnapshot`、`sendCommand` 和 `updateConfig`。UI 启动时明确选择一种 mode；真机连接不得静默回退到模拟值。开发和评审截图上均要显示“实机”或“模拟”标签。
 
@@ -193,7 +193,7 @@ Apple 的 [Materials HIG](https://developer.apple.com/design/human-interface-gui
 5. 遥测无效或超时后显示无效/陈旧状态，不把旧值标为实时值。
 6. 设置写入等到 MCU ACK 才确认成功，断线期间保留为未确认草稿并让用户重试。
 7. iOS Safari 上实际打开网页时显示适配后的客户端状态，但诚实提示当前浏览器不支持直接串口连接。
-8. 仿真 2D 与模拟设备管理可以改变虚拟设备状态，但不会影响实机 adapter。
+8. 模拟设备管理只改变虚拟设备状态，设备状态区只读，仿真输入不会发送至实机。
 
 ## 11. 已实现的客户端通信基础
 

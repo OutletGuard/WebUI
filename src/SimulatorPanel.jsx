@@ -1,9 +1,6 @@
-import {
-  DEFAULT_DEVICE_HOOK_VALUES,
-  mergeDeviceHookValues,
-  normalizeDeviceHookValues,
-} from './deviceHooks'
-import { PrototypeBoard } from './PrototypeBoard'; import './simulator.css'; export { default as DeviceManagerPanel } from './DeviceManagerPanel'
+import './simulator.css'
+
+export { default as DeviceManagerPanel } from './DeviceManagerPanel'
 
 const readBoolean = (...candidates) => candidates.find(value => typeof value === 'boolean')
 const readNumber = (...candidates) => {
@@ -19,62 +16,23 @@ function statusText(value, onText = '接通', offText = '断开') {
   return value === true ? onText : value === false ? offText : '未知'
 }
 
-function relayResult(command, stuck, refused, hardware) {
+function relayDetail(command, stuck, refused, hardware) {
   if (hardware) {
-    const detail = stuck && refused ? '主机报冲突'
-      : stuck ? '主机报粘连'
-        : refused ? '主机报拒动'
-          : `主机回报 ${statusText(command)}`
-    return { active: command, detail, faulted: Boolean(stuck || refused) }
+    if (stuck && refused) return '主机报冲突'
+    if (stuck) return '主机报粘连'
+    if (refused) return '主机报拒动'
+    return `主机回报 ${statusText(command)}`
   }
-  if (stuck && refused) return { active: undefined, detail: '故障冲突', faulted: true }
-  if (stuck) return {
-    active: true,
-    detail: command === false ? '粘连覆盖·接通' : '粘连注入·接通',
-    faulted: true,
-  }
-  if (refused) return {
-    active: false,
-    detail: command === true ? '拒动覆盖·断开' : '拒动注入·断开',
-    faulted: true,
-  }
-  return { active: command, detail: statusText(command), faulted: false }
+  if (stuck && refused) return '故障冲突'
+  if (stuck) return command === false ? '粘连覆盖·接通' : '粘连注入·接通'
+  if (refused) return command === true ? '拒动覆盖·断开' : '拒动注入·断开'
+  return statusText(command)
 }
 
 function formatValue(value, digits, unit) {
   return value === null ? '—' : `${value.toFixed(digits)}${unit}`
 }
 
-function Relay({ x, y, name, active, detail, faulted }) {
-  const stateClass = active === true ? 'og-active' : active === false ? 'og-inactive' : 'og-unknown'
-  return <g className={`og-svg-device ${stateClass} ${faulted ? 'og-faulted' : ''}`}>
-    <rect x={x} y={y} width="89" height="48" rx="9" className="og-svg-relay"
-      style={faulted ? { stroke: '#c85b5b', strokeWidth: 1.8 } : undefined} />
-    <text x={x + 12} y={y + 20} className="og-svg-label">{name}</text>
-    <text x={x + 12} y={y + 37} className="og-svg-micro"
-      style={faulted ? { fill: '#b54146', fontWeight: 700 } : undefined}>{detail}</text>
-    <circle cx={x + 74} cy={y + 16} r="4" className="og-svg-indicator" />
-    <path d={`M${x + 11} ${y + 28}h20m7 0h18m-18 0 14-10`} className="og-svg-contact" />
-  </g>
-}
-
-function DeviceBlock({ x, y, width, title, subtitle, className = '' }) {
-  return <g className={`og-svg-module ${className}`}>
-    <rect x={x} y={y} width={width} height="47" rx="8" />
-    <text x={x + 12} y={y + 20} className="og-svg-label">{title}</text>
-    <text x={x + 12} y={y + 36} className="og-svg-micro">{subtitle}</text>
-  </g>
-}
-
-function StatusLed({ x, y, label, color, active }) {
-  const stateClass = active === true ? 'og-lit' : active === undefined ? 'og-unknown' : ''
-  return <g className={`og-svg-led ${stateClass}`}>
-    <circle cx={x} cy={y} r="8" style={{ '--og-led-color': color }} />
-    <text x={x + 14} y={y + 4} className="og-svg-micro">{label}</text>
-  </g>
-}
-
-/** 2D functional state view. Input state is read-only and always labelled simulated. */
 export function SimulatorPanel({ state = {}, mode = 'simulation' }) {
   const source = state ?? {}
   const hardware = mode === 'hardware'
@@ -85,20 +43,13 @@ export function SimulatorPanel({ state = {}, mode = 'simulation' }) {
   const k1 = readBoolean(outputs.k1, outputs.K1, source.k1, source.probe)
   const k2 = readBoolean(outputs.k2, outputs.K2, source.k2, source.load)
   const faults = source.faults ?? {}
-  const k1Result = relayResult(k1, faults.k1Stuck, faults.k1Refused, hardware)
-  const k2Result = relayResult(k2, faults.k2Stuck, faults.k2Refused, hardware)
-  const leds = {
-    green: readBoolean(outputs.ledGreen, outputs.green, source.ledGreen, source.leds?.green),
-    yellow: readBoolean(outputs.ledYellow, outputs.yellow, source.ledYellow, source.leds?.yellow),
-    red: readBoolean(outputs.ledRed, outputs.red, source.ledRed, source.leds?.red),
-  }
-  const buzzer = readBoolean(outputs.buzzer, source.buzzer)
+  const k1Detail = relayDetail(k1, faults.k1Stuck, faults.k1Refused, hardware)
+  const k2Detail = relayDetail(k2, faults.k2Stuck, faults.k2Refused, hardware)
   const voltage = readNumber(readings.voltageV, readings.v, meter.voltageV)
   const current = readNumber(readings.currentA, readings.i, meter.currentA)
   const power = readNumber(readings.powerW, readings.activePowerW, readings.p, meter.powerW)
   const temp = readNumber(readings.temperatureC, readings.tempC, readings.t, temperature.temperatureC)
   const impedance = readNumber(readings.impedanceOhm, source.measurement?.impedanceOhm, source.impedanceOhm)
-  const physical = source.physical ?? {}
   const meterOnline = readBoolean(source.devices?.meterOnline, meter.online)
   const temperatureOnline = readBoolean(source.devices?.temperatureOnline, temperature.online)
   const eventTime = source.simulatedAt ?? source.receivedAt ?? source.updatedAt
@@ -118,10 +69,7 @@ export function SimulatorPanel({ state = {}, mode = 'simulation' }) {
 
   return <section className="og-panel og-simulator-panel" aria-labelledby="og-simulator-heading">
     <header className="og-panel-heading">
-      <div>
-        <p className="og-eyebrow">硬件状态预览</p>
-        <h2 id="og-simulator-heading">物理器件仿真</h2>
-      </div>
+      <h2 id="og-simulator-heading">设备状态</h2>
       <span className={`og-sim-badge ${hardware ? 'og-hardware' : ''}`}><span aria-hidden="true" />{hardware ? '实机状态（主机回报）' : '模拟状态'}</span>
     </header>
     <div className={`og-sim-notice ${hardware ? 'og-hardware' : ''}`} role="note">
@@ -141,7 +89,6 @@ export function SimulatorPanel({ state = {}, mode = 'simulation' }) {
         {activeFaults.map(label => <span key={label} style={{ padding: '3px 7px', border: '1px solid #edc9cb', borderRadius: 999, background: '#fff', fontSize: 10 }}>{label}</span>)}
       </div>
     </div>}
-    <div className="og-board-wrap"><PrototypeBoard physical={physical} k1={k1Result.active} k2={k2Result.active} leds={leds} buzzer={buzzer} mode={mode} /></div>
     <div className="og-sim-summary">
       <div className="og-sim-reading"><span>电压</span><strong>{formatValue(voltage, 2, ' V')}</strong></div>
       <div className="og-sim-reading"><span>电流</span><strong>{formatValue(current, 3, ' A')}</strong></div>
@@ -158,8 +105,8 @@ export function SimulatorPanel({ state = {}, mode = 'simulation' }) {
       </span>
       {fault && <span className="og-status-error">{hardware ? '串口异常' : '仿真串口异常'}</span>}
       {source.measurement?.valid === false && <span className="og-status-error">阻抗结果无效</span>}
-      <span>K1 {k1Result.detail}</span>
-      <span>K2 {k2Result.detail}</span>
+      <span>K1 {k1Detail}</span>
+      <span>K2 {k2Detail}</span>
     </footer>
   </section>
 }
