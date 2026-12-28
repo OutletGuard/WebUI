@@ -1,0 +1,26 @@
+{
+  "name": "osafe-preview",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node export-offline.mjs",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs tests/*.test.js"
+  },
+  "dependencies": {
+    "antd": "^6.0.0",
+    "antd-mobile": "^5.40.0",
+    "devices.css": "^0.2.0",
+    "echarts": "^6.0.0",
+    "liquid-glass-react": "1.1.1",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "vite": "^7.3.0",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}
