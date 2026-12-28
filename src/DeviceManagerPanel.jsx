@@ -9,6 +9,20 @@ const presets = [
     meter: { powerW: 38, override: false, online: true, frameError: false, calibrationFault: false, stale: false },
     temperature: { override: true, temperatureC: 78, online: true, probeOpen: false, timeout: false, crcError: false, stale: false },
   }],
+  ['接触退化预警', {
+    meter: { online: true, frameError: false, calibrationFault: false, stale: false },
+    measurement: { impedanceOhm: 0.50, valid: true },
+    temperature: { override: true, temperatureC: 66, online: true, probeOpen: false, timeout: false, crcError: false, stale: false },
+    outputs: { k1: false, k2: true },
+    faults: { serialError: false, k1Stuck: false, k1Refused: false, k2Stuck: false, k2Refused: false },
+  }],
+  ['严重阻值异常', {
+    meter: { online: true, frameError: false, calibrationFault: false, stale: false },
+    measurement: { impedanceOhm: 1.05, valid: true },
+    temperature: { override: true, temperatureC: 69, online: true, probeOpen: false, timeout: false, crcError: false, stale: false },
+    outputs: { k1: false, k2: true },
+    faults: { serialError: false, k1Stuck: false, k1Refused: false, k2Stuck: false, k2Refused: false },
+  }],
   ['K1 拒动', { faults: { k1Refused: true, k1Stuck: false } }],
 ]
 

@@ -55,3 +55,38 @@ test('latched trip explains its cause and requires the explicit manual acknowled
     await server.close()
   }
 })
+
+test('contact deterioration demo presets emit warning and trip scenarios', async () => {
+  const server = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+    logLevel: 'error',
+  })
+  try {
+    const { DeviceManagerPanel } = await server.ssrLoadModule('/DeviceManagerPanel.jsx')
+    for (const [label, expectedOhm, expectedTemp] of [
+      ['接触退化预警', 0.50, 66],
+      ['严重阻值异常', 1.05, 69],
+    ]) {
+      let next
+      const props = { values: {}, onChange: value => { next = value } }
+      const controls = []
+      function collect(element) {
+        if (!element?.props) return
+        if (element.type === 'button') controls.push(element)
+        Children.forEach(element.props.children, collect)
+      }
+      collect(DeviceManagerPanel(props))
+      const preset = controls.find(control => control.props.children === label)
+      assert.ok(preset, `expected ${label} preset`)
+      preset.props.onClick()
+      assert.equal(next.measurement.impedanceOhm, expectedOhm)
+      assert.equal(next.measurement.valid, true)
+      assert.equal(next.temperature.temperatureC, expectedTemp)
+      assert.equal(next.outputs.k2, true)
+      assert.equal(next.faults.k2Stuck, false)
+    }
+  } finally {
+    await server.close()
+  }
+})
