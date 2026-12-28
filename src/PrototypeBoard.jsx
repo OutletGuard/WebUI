@@ -281,39 +281,25 @@ function Harness({ physical }) {
   const live = physical?.sourceVoltageV > 0
   const probe = physical?.topology?.probeBranch
   const main = physical?.topology?.loadBranch
-  // A deliberately re-routed harness. The prototype photo informs the parts,
-  // while this view uses separated orthogonal runs for teaching the topology.
+  // Horizontal engineering harness for the compact layout.
   return <g className="rig-harness">
-    {/* Incoming L/N and the F1 output rail. */}
-    <Wire d="M7 263 H124" color="#a73723" width={10} energized={live}/>
-    <Wire d="M199 263 H266 V110 H402" color="#a8222b" width={9} energized={live}/>
-    <Wire d="M266 211 H402" color="#b0262e" width={9} energized={live}/>
-    <Wire d="M7 311 H86" color="#174e91" width={10}/>
-    {/* HLW8032 voltage sense is a thin upstream lead, not a load conductor. */}
-    <Wire d="M226 263 H530 V469 H466" color="#904a34" width={4} energized={live}/>
-
-    {/* K1 → KSD9700 → two parallel RX24 resistors → I+. */}
-    <Wire d="M421 135 H500 V65 H242" color="#c5263a" width={8} flow={probe} energized={probe}/>
-    <Wire d="M242 65 H82 V105 M242 65 H157 V105" color="#c5263a" width={7} flow={probe} energized={probe}/>
-    <Wire d="M96 205 V235 H157 V205" color="#187eac" width={7} flow={probe}/>
-    <Wire d="M126 235 V405 H346 V469" color="#187eac" width={9} flow={probe} energized={probe}/>
-
-    {/* K2 → the clean AC OUT line terminal. */}
-    <Wire d="M421 236 H560 V405 H215 V445" color="#d62c3d" width={9} flow={main} energized={main}/>
-    <Wire d="M280 575 H310 V520 H346 V469" color="#1966ad" width={9} flow={main}/>
-    {/* Common return enters I+, passes HLW's shunt to N, then returns to the inlet. */}
-    <Wire d="M346 469 H406 V620 H86 V311" color="#2566a6" width={9} flow={main || probe} energized={live}/>
-
-    {/* Clean low-voltage control harness, kept separate from mains conductors. */}
-    <Wire d="M500 150 H535 V350 H550" color="#e79a25" width={3}/>
-    <Wire d="M500 250 H525 V370 H550" color="#2e9ac1" width={3}/>
-    <Wire d="M735 350 H760 V330 H786" color="#2b865e" width={3}/>
-    <Wire d="M735 375 H770 V345 H786" color="#8d4e34" width={3}/>
-    <Wire d="M735 400 H780 V360 H786" color="#2d6fba" width={3}/>
-
-    {/* Small traveling tracer overlays communicate which branch conducts. */}
-    {main && <path className="rig-current" d="M421 236 H560 V405 H215 V445" fill="none" stroke="#fff6b0" strokeWidth="3" strokeDasharray="10 21" strokeLinecap="round"/>}
-    {probe && <path className="rig-current" d="M421 135 H500 V65 H242 H82 V105" fill="none" stroke="#fff6b0" strokeWidth="3" strokeDasharray="8 17" strokeLinecap="round"/>}
+    <Wire d="M12 267 H116" color="#a73723" width={8} energized={live}/>
+    <Wire d="M190 267 H245 V82 H388" color="#a8222b" width={7} energized={live}/>
+    <Wire d="M245 172 H388" color="#b0262e" width={7} energized={live}/>
+    <Wire d="M12 306 H116" color="#174e91" width={8}/>
+    <Wire d="M205 267 H590 V300 H628" color="#904a34" width={3} energized={live}/>
+    <Wire d="M407 113 H430 V44 H250" color="#c5263a" width={6} flow={probe} energized={probe}/>
+    <Wire d="M250 44 H54 V92 M250 44 H130 V92" color="#c5263a" width={6} flow={probe} energized={probe}/>
+    <Wire d="M54 192 V214 H130 V192" color="#187eac" width={6} flow={probe}/>
+    <Wire d="M92 214 V278 H628" color="#187eac" width={7} flow={probe} energized={probe}/>
+    <Wire d="M407 203 H470 V268 H500" color="#d62c3d" width={7} flow={main} energized={main}/>
+    <Wire d="M568 268 V306 H628" color="#1966ad" width={7} flow={main}/>
+    <Wire d="M628 278 H650 V330 H12 V306" color="#2566a6" width={7} flow={main || probe} energized={live}/>
+    <Wire d="M650 92 H720 V165 H760" color="#e79a25" width={2.4}/>
+    <Wire d="M650 112 H735 V185 H760" color="#2e9ac1" width={2.4}/>
+    <Wire d="M875 215 H910 V245 H930" color="#2b865e" width={2.4}/>
+    {main && <path className="rig-current" d="M407 203 H470 V268 H500" fill="none" stroke="#fff6b0" strokeWidth="2.5" strokeDasharray="9 18" strokeLinecap="round"/>}
+    {probe && <path className="rig-current" d="M407 113 H430 V44 H250 H54 V92" fill="none" stroke="#fff6b0" strokeWidth="2.5" strokeDasharray="8 17" strokeLinecap="round"/>}
   </g>
 }
 
@@ -324,29 +310,25 @@ export const PrototypeBoard = memo(function PrototypeBoard({
   const p = physical || {}
   const sensorOnline = p.temperatureOnline
   return <div className="og-rig-wrap">
-    <svg className="og-rig-svg" viewBox="0 0 1080 700" role="img"
+    <svg className="og-rig-svg" viewBox="0 0 1080 420" role="img"
       aria-labelledby="og-rig-title og-rig-desc">
       <title id="og-rig-title">触安 V3.0 实物台架物理状态仿真</title>
       <desc id="og-rig-desc">触安 V3.0 实物器件布局，含五孔插座、双继电器、两只并联铝壳探测电阻、HLW8032、隔离电源、STM32G431 和温度探头。支路导通和温升由工程物理模型驱动。</desc>
       <Materials/>
-      <g transform="translate(0 7)">
+      <g transform="translate(0 0)">
         <Harness physical={p}/>
-        <InputParts heat physical={p}/>
-        <g transform="translate(95 445)"><Socket voltage={p.sourceVoltageV} fault={p.thermalCutoutOpen}/></g>
-        <PowerSupply x={318} y={296}/>
-        <MeterBoard x={310} y={451} physical={p}/>
-        <DualRelay x={286} y={79} physical={p}/>
-        <DevBoard x={550} y={278} leds={leds} buzzer={buzzer} physical={p}/>
-        <SensorProbe x={977} y={207} temperature={p.boardTempC} online={sensorOnline}/>
-        <g transform="translate(786 274)" {...raised}>
+        <g transform="translate(0 -35) scale(.72)"><InputParts heat physical={p}/></g>
+        <g transform="translate(430 190) scale(.65)"><Socket voltage={p.sourceVoltageV} fault={p.thermalCutoutOpen}/></g>
+        <g transform="translate(580 285) scale(.55)"><PowerSupply/></g>
+        <g transform="translate(590 175) scale(.68)"><MeterBoard physical={p}/></g>
+        <g transform="translate(300 20) scale(.85)"><DualRelay physical={p}/></g>
+        <g transform="translate(780 35) scale(.55)"><DevBoard leds={leds} buzzer={buzzer} physical={p}/></g>
+        <g transform="translate(975 105) scale(.55)"><SensorProbe temperature={p.boardTempC} online={sensorOnline}/></g>
+        <g transform="translate(910 210) scale(.65)" {...raised}>
           <rect x="-6" y="-4" width="86" height="56" rx="6" fill="url(#rig-ceramic)" stroke="#777"/>
           <path d="M5 13h63M5 22h63M5 31h63" stroke="#b6b2a8"/>
           <circle cx="7" cy="12" r="3" fill="url(#rig-brass)"/><circle cx="66" cy="32" r="3" fill="url(#rig-brass)"/>
           <text x="39" y="46" textAnchor="middle" fontSize="7" fill="#605a50">NTA8A01 RS232</text>
-        </g>
-        <g transform="translate(866 220)">
-          <rect x="-9" y="-8" width="160" height="28" rx="6" fill="#fbf8ea" opacity=".9"/>
-          <text x="0" y="11" fill="#526057" fontSize="9" fontWeight="700">插座实际负载由 K2 供电</text>
         </g>
       </g>
       {mode === 'hardware' && <g transform="translate(39 72)">
