@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   createPhysicalSimulation, getPhysicalSnapshot, resolveRelay, stepPhysicalSimulation,
-  PROBE_MAX_MS, PROBE_RESET_C, PROBE_TRIP_C,
+  PROBE_MAX_MS, PROBE_SETTLE_MS, PROBE_RESET_C, PROBE_TRIP_C,
 } from '../src/simulationCore.js'
 
 function near(actual, expected, tolerance = 1e-8) {
@@ -34,7 +34,7 @@ test('K2 open removes load power while K1 adds probe branch power', () => {
     ...normal, outputs: { k1: true, k2: false },
   }, 500)
   assert.equal(result.last.physical.loadPowerW, 0)
-  assert.ok(result.last.physical.probePowerW > 900)
+  near(result.last.physical.probePowerW, (230 / 1000.18) ** 2 * 1000)
   assert.equal(result.last.physical.topology.probeBranch, true)
 })
 
@@ -49,7 +49,7 @@ test('relay faults change the effective circuit instead of only changing labels'
 })
 
 test('probe measurement becomes stable during the bounded K1 pulse', () => {
-  const first = stepPhysicalSimulation(createPhysicalSimulation(), { ...normal, outputs: { k1: true, k2: true } }, 300)
+  const first = stepPhysicalSimulation(createPhysicalSimulation(), { ...normal, outputs: { k1: true, k2: true } }, PROBE_SETTLE_MS)
   assert.equal(first.last.measurement.stable, true)
   assert.equal(first.last.measurement.valid, true)
   assert.equal(first.last.measurement.impedanceOhm, 0.18)
@@ -107,37 +107,41 @@ test('changing contact resistance immediately affects loaded voltage without adv
   near(p.contactLossW, 2 * p.totalCurrentA ** 2)
 })
 
-test('K1 drops at 800 ms exactly and a held command cannot retrigger it', () => {
-  const probePower = 230 ** 2 / 50
-  const starting = stepPhysicalSimulation(undefined, isolatedProbe, 249)
+test('K1 settles at 2000 ms, drops at 5000 ms and cannot retrigger while held', () => {
+  const probePower = 52.9
+  const starting = stepPhysicalSimulation(undefined, isolatedProbe, 1999)
   assert.equal(starting.last.measurement.stable, false)
   const active = stepPhysicalSimulation(starting, isolatedProbe, 1)
+  near(active.last.physical.probeCurrentA, 0.23)
+  near(active.last.physical.probePowerW, probePower)
   assert.equal(active.last.measurement.stable, true)
-  const released = stepPhysicalSimulation(active, isolatedProbe, 550)
+  const last = stepPhysicalSimulation(active, isolatedProbe, 2999)
+  assert.equal(last.last.measurement.stable, true)
+  const released = stepPhysicalSimulation(last, isolatedProbe, 1)
   assert.equal(released.last.physical.relays.k1.requested, true)
   assert.equal(released.last.physical.relays.k1.command, false)
   assert.equal(released.last.physical.relays.k1.effective, false)
   assert.equal(released.last.physical.probePowerW, 0)
-  near(released.probeEnergyWh, probePower * 0.8 / 3600)
+  near(released.probeEnergyWh, probePower * 5 / 3600)
   const held = stepPhysicalSimulation(released, isolatedProbe, 5000)
   near(held.probeEnergyWh, released.probeEnergyWh)
   const cleared = stepPhysicalSimulation(held, off, 0)
   const second = stepPhysicalSimulation(cleared, isolatedProbe, 100)
-  near(second.probeEnergyWh, probePower * 0.9 / 3600)
+  near(second.probeEnergyWh, probePower * 5.1 / 3600)
 })
 
 test('long steps split power, heat and contact feedback at the exact K1 deadline', () => {
   const input = { ...normal, outputs: { k1: true, k2: true } }
-  const long = stepPhysicalSimulation(undefined, input, 3000)
+  const long = stepPhysicalSimulation(undefined, input, 6000)
   let short
-  for (let i = 0; i < 30; i++) short = stepPhysicalSimulation(short, input, 100)
+  for (let i = 0; i < 60; i++) short = stepPhysicalSimulation(short, input, 100)
   for (const key of ['probeTempC', 'boardTempC', 'probeEnergyWh', 'contactEnergyWh', 'energyWh']) {
     near(long[key], short[key])
   }
   const on = stepPhysicalSimulation(undefined, input, 0).last.physical
   const idle = stepPhysicalSimulation(undefined, normal, 0).last.physical
   near(long.probeEnergyWh, on.probePowerW * PROBE_MAX_MS / 3600000)
-  near(long.energyWh, (on.activePowerW * 800 + idle.activePowerW * 2200) / 3600000)
+  near(long.energyWh, (on.activePowerW * PROBE_MAX_MS + idle.activePowerW * (6000 - PROBE_MAX_MS)) / 3600000)
   near(long.last.physical.voltageV, idle.voltageV)
 })
 
@@ -146,26 +150,27 @@ test('K1 refusal and welding change current independently of coil drive', () => 
   assert.equal(refused.last.physical.relays.k1.command, true)
   assert.equal(refused.last.measurement.stable, false)
   assert.equal(refused.probeEnergyWh, 0)
-  const welded = stepPhysicalSimulation(undefined, { ...isolatedProbe, faults: { k1Stuck: true } }, 2000)
+  const welded = stepPhysicalSimulation(undefined, { ...isolatedProbe, faults: { k1Stuck: true } }, PROBE_MAX_MS)
   assert.equal(welded.last.physical.relays.k1.command, false)
   assert.equal(welded.last.physical.relays.k1.effective, true)
-  near(welded.probeEnergyWh, 230 ** 2 / 50 * 2 / 3600)
+  near(welded.probeEnergyWh, 52.9 * PROBE_MAX_MS / 3600000)
   const weldedK2 = stepPhysicalSimulation(undefined, { ...off, faults: { k2Stuck: true } }, 10)
   assert.ok(weldedK2.last.physical.loadPowerW > 0)
   assert.equal(resolveRelay(true, true, true), undefined)
 })
 
 test('95 °C KSD9700 cuts current through a welded K1 while K2 still powers the load', () => {
-  const input = { ...ideal, faults: { k1Stuck: true } }
-  let state = stepPhysicalSimulation(undefined, input, 12000)
+  // Preheat the fixture: at room temperature 52.9 W cannot trip this thermal model.
+  const input = { ...ideal, environment: { ambientC: 70 }, faults: { k1Stuck: true } }
+  let state = stepPhysicalSimulation(undefined, input, 145000)
   const p = state.last.physical
   assert.equal(p.thermalCutoutOpen, true)
   assert.equal(p.relays.k1.effective, true)
   assert.equal(p.topology.probeBranch, false)
   near(p.probePowerW, 0)
   near(p.activePowerW, 460)
-  const power = 230 ** 2 / 50
-  const tripSec = -130 / 1.8 * Math.log1p(-(PROBE_TRIP_C - 26) * 1.8 / power)
+  const power = 52.9
+  const tripSec = -130 / 1.8 * Math.log1p(-(PROBE_TRIP_C - 70) * 1.8 / power)
   near(p.probeEnergyWh, power * tripSec / 3600)
   assert.ok(p.probeTempC > PROBE_RESET_C && p.probeTempC < PROBE_TRIP_C)
   state = stepPhysicalSimulation(state, ideal, 30000)
@@ -182,7 +187,7 @@ test('thermal cutout can interrupt a short pulse, or cycle repeatedly during a p
   assert.equal(trip.last.physical.relays.k1.command, true)
   assert.equal(trip.last.measurement.stable, false)
   assert.ok(trip.probeEnergyWh < 230 ** 2 / 40 * 0.5 / 3600)
-  const input = { ...normal, faults: { k1Stuck: true } }
+  const input = { ...normal, environment: { probeResistanceOhm: 40 }, faults: { k1Stuck: true } }
   const long = stepPhysicalSimulation(undefined, input, 120000)
   let short
   for (let i = 0; i < 1200; i++) short = stepPhysicalSimulation(short, input, 100)

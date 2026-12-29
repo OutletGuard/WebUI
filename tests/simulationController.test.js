@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { advanceSimulation } from '../src/simulationController.js'
+import { PROBE_MAX_MS } from '../src/simulationCore.js'
 import { DEFAULT_DEVICE_HOOK_VALUES, mergeDeviceHookValues } from '../src/deviceHooks.js'
 import { DEFAULT_DEVICE_CONFIG } from '../src/healthAlgorithm.js'
 
@@ -25,10 +26,10 @@ test('null previous state produces the complete shared board snapshot and leaves
 test('a protection trip latches, commands both relays off, and preserves a welded K2 contact', () => {
   const state = run(null, {
     outputs: { k1: true, k2: true },
-    measurement: { impedanceOhm: 1.1 },
+    measurement: { impedanceOhm: 10 },
     faults: { k2Stuck: true },
   }, 100)
-  assert.equal(state.tripReason, '阻抗增量达到严重等级')
+  assert.equal(state.tripReason, '总阻抗或阻抗增量达到断电阈值')
   assert.equal(state.assessment.tripRequested, true)
   assert.equal(state.board.outputs.k1, false)
   assert.equal(state.board.outputs.k2, false)
@@ -104,18 +105,39 @@ test('temperature and supply cutouts latch and reject clearing until the reading
 })
 
 test('K1 pulse estimates contact resistance from pre-pulse and stable energized readings', () => {
-  const state = run(null, { outputs: { k1: true, k2: false } }, 800)
+  const state = run(null, { outputs: { k1: true, k2: false } }, PROBE_MAX_MS)
   assert.equal(state.pulse.status, 'success')
   assert.equal(state.pulse.valid, true)
   assert.equal(state.pulse.before.powerW, 0)
   assert.ok(state.pulse.after.powerW > state.pulse.before.powerW)
   assert.ok(Math.abs(state.pulse.impedanceOhm - 0.18) < 0.01)
-  assert.equal(state.core.k1RequestMs, 800)
+  assert.equal(state.pulse.elapsedMs, 2300)
   assert.equal(state.board.outputs.k1, false)
 })
 
+test('K1 releases on the first stable voltage rise and returns a valid zero', () => {
+  const input = { outputs: { k1: true, k2: false }, meter: { voltageV: 231.49 } }
+  const start = run(null, input, 100)
+  const done = run(start, { ...input, meter: { voltageV: 231.95 } }, 3900)
+  assert.equal(done.pulse.status, 'success')
+  assert.equal(done.pulse.valid, true)
+  assert.equal(done.pulse.elapsedMs, 2300)
+  assert.equal(done.pulse.impedanceOhm, 0)
+  assert.equal(done.board.outputs.k1, false)
+  const held = run(done, input, 10000)
+  assert.equal(held.core.probeEnergyWh, done.core.probeEnergyWh)
+})
+
+test('a valid 1 kOhm power step with unchanged voltage returns zero', () => {
+  const state = run(null, { measurement: { impedanceOhm: 0 }, outputs: { k1: true, k2: false } }, PROBE_MAX_MS)
+  assert.equal(state.pulse.status, 'success')
+  assert.equal(state.pulse.impedanceOhm, 0)
+  assert.equal(state.pulse.valid, true)
+  assert.equal(state.pulse.elapsedMs, 2300)
+})
+
 test('K1 refusal, weld, abnormal meter power, and early pulse release keep visible failed results', () => {
-  const refused = run(null, { outputs: { k1: true, k2: false }, faults: { k1Refused: true } }, 800)
+  const refused = run(null, { outputs: { k1: true, k2: false }, faults: { k1Refused: true } }, PROBE_MAX_MS)
   assert.equal(refused.pulse.status, 'failed')
   assert.match(refused.pulse.reason, /拒动/)
 
@@ -125,7 +147,7 @@ test('K1 refusal, weld, abnormal meter power, and early pulse release keep visib
 
   const unreasonable = run(null, {
     outputs: { k1: true, k2: false }, meter: { override: true, readPowerW: 1800 },
-  }, 800)
+  }, PROBE_MAX_MS)
   assert.equal(unreasonable.pulse.status, 'failed')
   assert.match(unreasonable.pulse.reason, /阶跃不合理/)
 
@@ -136,7 +158,7 @@ test('K1 refusal, weld, abnormal meter power, and early pulse release keep visib
 })
 
 test('failed or completed pulses remain available until a later pulse begins', () => {
-  const done = run(null, { outputs: { k1: true, k2: false } }, 800)
+  const done = run(null, { outputs: { k1: true, k2: false } }, PROBE_MAX_MS)
   const stillDone = run(done, { outputs: { k1: false, k2: false } }, 0)
   assert.equal(stillDone.pulse.status, 'success')
 })

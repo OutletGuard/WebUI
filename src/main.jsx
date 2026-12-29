@@ -7,9 +7,10 @@ import { Phone } from './Mobile'
 import SimulatorPanel, { DeviceManagerPanel } from './SimulatorPanel'
 import { useDeviceHooks } from './deviceHooks'
 import { SerialTransport } from './serialTransport'
-import { fieldBoolean, fieldNumber, fieldText, healthGrade, operatingState } from './fieldMapping'
+import { fieldBoolean, fieldNumber, fieldText, healthGrade, measurementFailure, meterStatus, isNoDropResult, operatingState } from './fieldMapping'
 import { DEFAULT_DEVICE_CONFIG } from './healthAlgorithm'
 import { advanceSimulation } from './simulationController'
+import { PROBE_MAX_MS, PROBE_SETTLE_MS } from './simulationCore'
 import './style.css'
 
 const initialConfig = Object.freeze({
@@ -75,30 +76,50 @@ function EventLog({ mode, events, protocolLog, onFetchDeviceLog, canFetch, devic
   </section>
 }
 
-function HardwareManager({ hardware, linkState, lastSeen, onClearFault, onRunMeasurement }) {
+function HardwareManager({ hardware, linkState, lastSeen, onClearFault, onRunMeasurement, onCancelMeasurement, noDrop }) {
+  const meterReady = hardware.devices?.meterOnline && hardware.latest?.valid
+  const settings = hardware.config ?? {}
+  const baseOhm = hardware.measurement?.baseOhm ?? fieldNumber(settings, ['BASE_R_MOHM'], 1000)
+  const tripOhm = fieldNumber(settings, ['R_TRIP_MOHM'], 1000)
+  const deltaTripOhm = fieldNumber(settings, ['DELTA_TRIP_MOHM'], 1000)
   const checks = [
-    ['HLW8032 电量计', hardware.devices?.meterOnline],
+    ['HLW8032 电量计', hardware.latest?.powerPending ? undefined : hardware.devices?.meterOnline,
+      meterStatus(hardware.devices?.meterOnline, hardware.latest?.meterError, hardware.boot?.label)],
     ['NTA8A01 温度模块', hardware.devices?.temperatureOnline],
     ['串口链路', linkState === 'connected'],
     ['最近数据', hardware.latest && Date.now() - hardware.latest.receivedAt < 3000],
   ]
   return <section className="hardware-manager">
     <header className="tool-card-heading"><div><p>实体设备状态</p><h2>主机诊断</h2></div><Tag color={linkState === 'connected' ? 'green' : 'default'}>{linkState === 'connected' ? '真实串口' : '未连接'}</Tag></header>
-    <div className="hardware-check-grid">{checks.map(([name, ok]) => {
-      const label = name === '串口链路' ? (ok ? '已连接' : '未连接')
+    <div className="hardware-check-grid">{checks.map(([name, ok, status]) => {
+      const label = status ?? (name === '串口链路' ? (ok ? '已连接' : '未连接')
         : name === '最近数据' ? (ok ? '新鲜' : hardware.latest ? '陈旧' : '暂无')
-          : ok === undefined ? '待确认' : ok ? '在线' : '异常'
+          : ok === undefined ? '待确认' : ok ? '在线' : '异常')
       return <div className="hardware-check" key={name}>
       <span className={'hardware-check-dot ' + (ok === true ? 'ok' : ok === undefined ? 'unknown' : 'off')}/><span>{name}</span><b>{label}</b>
     </div>})}</div>
     <div className="hardware-statusline"><span>最近数据</span><strong>{lastSeen || '—'}</strong><span>启动阶段</span><strong>{hardware.boot?.label || '等待状态'}</strong></div>
-    <div className="hardware-statusline"><span>阻抗测量</span><strong>{hardware.measurement?.pending ? '进行中' : hardware.measurement?.valid === true ? `有效 · ${hardware.measurement.impedanceOhm?.toFixed(3)} Ω` : hardware.measurement?.valid === false ? `无效 · ${hardware.measurement.reason}` : '尚无结果'}</strong></div>
-    <div className="hardware-action-row"><Button size="small" disabled={linkState !== 'connected' || !hardware.devices?.meterOnline || hardware.measurement?.pending} onClick={onRunMeasurement}>立即运行测量</Button><span>结果由主机测量状态机给出，K1 脉冲上限为 0.8 秒。</span></div>
-    {hardware.faultLatched && <div className="hardware-fault-action">
-      <span>主机故障锁存（代码 {hardware.faultCode}）。确认现场已检查后可解除锁存，K2 会保持断开。</span>
-      <Button danger size="small" disabled={linkState !== 'connected' || !hardware.devices?.meterOnline} onClick={onClearFault}>人工确认并解除锁存</Button>
+    <div className="hardware-statusline"><span>阻抗测量</span>
+      {noDrop ? <strong>0.000 Ω · 未检出压降</strong> :
+        <strong>{hardware.measurement?.pending ? (hardware.outputs.k1 ? '探测中' : hardware.measurement.reason) : hardware.measurement?.valid === true ? `有效 · ${hardware.measurement.impedanceOhm?.toFixed(3)} Ω` : hardware.measurement?.valid === false ? `无效 · ${hardware.measurement.reason}` : '尚无结果'}</strong>}
+    </div>
+    {tripOhm > 0 && deltaTripOhm > 0 && <div className="hardware-statusline">
+      <span>阻抗基准</span><strong>{baseOhm > 0 ? `${baseOhm.toFixed(3)} Ω` : '未建立'}</strong>
+      <span>跳闸条件</span><strong>总阻抗 ≥ {tripOhm.toFixed(3)} Ω 或增量 ≥ {deltaTripOhm.toFixed(3)} Ω</strong>
     </div>}
-    <div className="hardware-telemetry"><Cpu size={17}/><span>{hardware.latest ? formatReadings(hardware.latest) : '连接后读取设备快照与遥测。没有数据时保持未知，不以模拟值填充。'}</span></div>
+    <div className="hardware-action-row">
+      {hardware.measurement?.pending
+        ? <Button danger size="small" disabled={linkState !== 'connected'} onClick={onCancelMeasurement}>取消测量</Button>
+        : <Button size="small" disabled={linkState !== 'connected' || !meterReady} onClick={onRunMeasurement}>立即运行测量</Button>}
+      <span>基线采集最长 5 秒，轻载最长 20 秒。K1 接通 {PROBE_SETTLE_MS / 1000} 秒后采样，收齐 4 帧稳定数据即断开，最长通电 {PROBE_MAX_MS / 1000} 秒。</span>
+    </div>
+    {hardware.faultLatched && <div className="hardware-fault-action">
+      <span>{hardware.faultCode === 12
+        ? '阻抗超限锁存（代码 12）。现场检查确认安全后，保持 K2 断开并重新测量。复测有效且低于跳闸阈值后才能人工解锁，解锁后 K2 仍断开。'
+        : <>{hardware.faultCode === 1 ? '计量检查失败，主机已锁存保护（代码 1）。' : `主机故障锁存（代码 ${hardware.faultCode}）。`}确认现场已检查后可解除锁存，K2 会保持断开。</>}</span>
+      <Button danger size="small" disabled={linkState !== 'connected' || !meterReady} onClick={onClearFault}>人工确认并解除锁存</Button>
+    </div>}
+    <div className="hardware-telemetry"><Cpu size={17}/><span>{hardware.latest ? formatReadings(hardware.latest) : '连接后读取设备快照与遥测。没有数据时保持未知，不以模拟值填充。'}{hardware.latest?.powerPending && ' · 负载切换中，等待新功率'}</span></div>
     <p className="hardware-warning">调试输出只展示固件 ACK 和 GPIO 命令状态。当前硬件没有 K1/K2 触点反馈，软件无法证明继电器实际吸合或负载已断电。</p>
   </section>
 }
@@ -131,6 +152,8 @@ function App() {
   const serialSupported = transport.supported
   const simPhysical = simSimulation.core.last
   const simSample = simSimulation.board
+  // Older firmware emitted an explicit invalid NO_DROP instead of a successful zero.
+  const noDrop = mode === 'hardware' && hardware.measurement?.noDrop && !hardware.measurement.pending
   const simBoardState = { ...simSample, pulse: simSimulation.pulse }
   const simAssessment = simSimulation.assessment
   const simSafetyActive = Boolean(simSimulation.tripReason)
@@ -165,6 +188,8 @@ function App() {
       setHardware(previous => ({
         ...previous,
         outputs: Object.fromEntries(Object.entries(outputs).map(([key, value]) => [key, value ?? previous.outputs[key]])),
+        measurement: fields.OPERATING === 'MEASURING' && !previous.measurement.pending
+          ? { pending: true, reason: '主机正在测量' } : previous.measurement,
         devices: Object.fromEntries(Object.entries(devices).map(([key, value]) => [key, value ?? previous.devices[key]])),
         health: healthGrade(fieldText(fields, ['HEALTH'], previous.health), previous.health),
         operating: operatingState(fieldText(fields, ['OPERATING', 'MODE'], previous.operating), previous.operating),
@@ -173,23 +198,32 @@ function App() {
         boot: { ...previous.boot, label: fieldText(fields, ['BOOT', 'STAGE'], previous.boot.label), progress: fieldNumber(fields, ['BOOT_PCT', 'PROGRESS']) ?? previous.boot.progress },
       }))
     } else if (type === 'MEASURE_RESULT') {
+      if (isNoDropResult(fields)) {
+        const measurement = { valid: false, pending: false, noDrop: true, receivedAt }
+        setHardware(previous => ({ ...previous, measurement }))
+        addEvent('未检出压降，显示按 0 Ω 计，未记录有效阻抗', '测量')
+        return
+      }
       const valid = fieldText(fields, ['RESULT'], '') === 'OK'
       const impedanceOhm = fieldNumber(fields, ['R_OHM', 'R_MOHM', 'R_TOTAL_MOHM'], { R_MOHM: 1000, R_TOTAL_MOHM: 1000 })
       const selfResistanceOhm = fieldNumber(fields, ['R_SELF_OHM', 'R_SELF_MOHM'], { R_SELF_MOHM: 1000 })
       if (!valid || !Number.isFinite(impedanceOhm)) {
-        const reason = fieldText(fields, ['NAME', 'ERROR', 'REASON'], '测量结果无效')
+        const reason = measurementFailure(fields)
         setHardware(previous => ({ ...previous, measurement: { valid: false, pending: false, reason, receivedAt } }))
         addEvent(`测量失败：${reason}`, '测量')
         return
       }
-      const measurement = { valid: true, pending: false, reason: '', impedanceOhm, selfResistanceOhm, receivedAt }
+      const baseOhm = fieldNumber(fields, ['BASE_R_MOHM'], 1000)
+      const deltaR = fieldNumber(fields, ['DELTA_R_OHM', 'DELTA_R_MOHM'], { DELTA_R_MOHM: 1000 })
+        ?? (baseOhm > 0 ? Math.max(0, impedanceOhm - baseOhm) : undefined)
+      const measurement = { valid: true, pending: false, reason: '', impedanceOhm, selfResistanceOhm, baseOhm, deltaR, receivedAt }
       setHardware(previous => ({ ...previous, measurement }))
       setHardwareRows(previous => [...previous.slice(-119), {
         time: timeText(receivedAt), second: receivedAt,
         v: undefined, i: undefined, p: undefined, pf: undefined, t: undefined,
         load: undefined, probe: undefined,
         impedanceOhm,
-        deltaR: fieldNumber(fields, ['DELTA_R_OHM', 'DELTA_R_MOHM'], { DELTA_R_MOHM: 1000 }),
+        deltaR,
         measurementValid: true,
       }])
       addEvent(`阻抗测量完成：${impedanceOhm.toFixed(3)} Ω`, '测量')
@@ -210,12 +244,18 @@ function App() {
       if (temperatureValid === false) value.temperatureC = undefined
       const readingsPresent = [value.voltageV, value.currentA, value.powerW].every(Number.isFinite)
       if (!value.valid || !meterValid || !readingsPresent) {
-        const reason = fieldText(fields, ['METER_ERR', 'REASON', 'ERROR', 'CODE'], !meterValid ? '计量数据无效' : '遥测数据无效')
+        const powerPending = meterValid && fields.METER_ERR === 'P_WAIT'
         setHardware(previous => ({
           ...previous,
+          latest: {
+            valid: false, receivedAt, powerPending, meterError: fields.METER_ERR,
+            temperatureC: value.temperatureC,
+            voltageV: powerPending ? value.voltageV : undefined,
+            currentA: powerPending ? value.currentA : undefined,
+          },
           devices: {
             ...previous.devices,
-            meterOnline: fieldBoolean(fields, ['METER_ONLINE', 'HLW_ONLINE', 'METER_OK']) ?? previous.devices.meterOnline,
+            meterOnline: fieldBoolean(fields, ['METER_OK', 'METER_VALID', 'METER_ONLINE', 'HLW_ONLINE']) ?? meterValid,
             ...(temperatureValid === undefined ? {} : { temperatureOnline: temperatureValid }),
           },
         }))
@@ -279,7 +319,7 @@ function App() {
         const readings = [
           Number.isFinite(fieldNumber(fields, ['V_X100'], { V_X100: 100 })) ? `V ${fieldNumber(fields, ['V_X100'], { V_X100: 100 }).toFixed(1)}V` : '',
           Number.isFinite(fieldNumber(fields, ['P_X10'], { P_X10: 10 })) ? `P ${fieldNumber(fields, ['P_X10'], { P_X10: 10 }).toFixed(1)}W` : '',
-          Number.isFinite(recordedResistance) ? `R ${recordedResistance.toFixed(3)}Ω` : '',
+          code === 21 ? '未检出压降' : Number.isFinite(recordedResistance) ? `R ${recordedResistance.toFixed(3)}Ω` : '',
         ].filter(Boolean).join(' · ')
         const text = fieldText(fields, ['TEXT', 'EVENT', 'NAME'], [`记录 ${id ?? ''}`, Number.isFinite(code) ? `事件码 ${code}` : '', readings].filter(Boolean).join(' · ') || frame.raw)
         const time = Number.isFinite(utc) && utc > 0 ? new Date(utc * 1000).toLocaleString() : fieldText(fields, ['TIME'], timeText(receivedAt))
@@ -322,7 +362,7 @@ function App() {
         pf: simSample.values.powerFactor, t: simSample.values.temperatureC,
         probe: physical?.relays?.k1?.effective, load: physical?.relays?.k2?.effective,
         impedanceOhm: resistance,
-        deltaR: Number.isFinite(resistance) ? resistance - 0.18 : undefined,
+        deltaR: Number.isFinite(resistance) ? Math.max(0, resistance - 0.18) : undefined,
         measurementValid: simSimulation.pulse?.valid,
         physical,
       }
@@ -340,7 +380,7 @@ function App() {
       const next = advanceSimulation(simulationRef.current, hookValues, config, dtMs)
       simulationRef.current = next
       setSimSimulation(next)
-      if (next.core.k1RequestMs >= 800 && hookValues.outputs.k1) updateHooks({ outputs: { k1: false } })
+      if (hookValues.outputs.k1 && next.pulse?.status !== 'running') updateHooks({ outputs: { k1: false } })
     }
     advance(0)
     const timer = setInterval(() => advance(100), 100)
@@ -441,11 +481,25 @@ function App() {
     try {
       const ack = await sendHardwareCommand('RUN_MEASURE')
       if (ack.fields.RESULT && !['OK', 'QUEUED'].includes(ack.fields.RESULT)) throw new Error(ack.fields.REASON || ack.fields.RESULT)
+      const preMs = fieldNumber(ack.fields, ['PRE_MS'])
+      if (preMs) setHardware(previous => previous.measurement.pending ? { ...previous, measurement: {
+        ...previous.measurement, reason: `等待稳定基线，最长 ${preMs / 1000} 秒`,
+      } } : previous)
       addEvent('主机已接受测量任务，正在等待 MEASURE_RESULT', '测量')
     } catch (error) {
-      setHardware(previous => ({ ...previous, measurement: { ...previous.measurement, pending: false, valid: false, reason: error.message } }))
-      addEvent(`测量任务未启动：${error.message}`, '错误')
+      const reason = error.frame ? measurementFailure(error.frame.fields) : error.message
+      setHardware(previous => ({ ...previous, measurement: { pending: false, valid: false, reason } }))
+      addEvent(`测量任务未确认：${reason}`, '错误')
     }
+  }
+
+  const cancelHardwareMeasurement = async () => {
+    try {
+      await sendHardwareCommand('SET_OUTPUT', { K1: 0 })
+      setHardware(previous => previous.measurement.pending
+        ? { ...previous, measurement: { pending: false, valid: false, reason: '已取消测量' } } : previous)
+      addEvent('主机已确认 K1 断开命令', '测量')
+    } catch (error) { addEvent(`取消测量未确认：${error.message}`, '错误') }
   }
 
   const saveConfig = async next => {
@@ -505,7 +559,7 @@ function App() {
     pf: simSample.values.powerFactor, t: simSample.values.temperatureC,
     probe: simPhysical.physical?.relays?.k1?.effective, load: simPhysical.physical?.relays?.k2?.effective,
     impedanceOhm: simImpedance,
-    deltaR: Number.isFinite(simImpedance) ? simImpedance - 0.18 : undefined,
+    deltaR: Number.isFinite(simImpedance) ? Math.max(0, simImpedance - 0.18) : undefined,
     measurementValid: simSimulation.pulse?.valid,
   }
   const hardwareCurrent = hardware.latest ? {
@@ -513,7 +567,7 @@ function App() {
     v: hardware.latest.voltageV, i: hardware.latest.currentA, p: hardware.latest.powerW,
     pf: hardware.latest.powerFactor, t: hardware.latest.temperatureC,
     probe: hardware.outputs.k1, load: hardware.outputs.k2,
-    impedanceOhm: hardware.measurement?.impedanceOhm ?? hardware.latest.impedanceOhm, deltaR: hardware.latest.deltaROhm,
+    impedanceOhm: hardware.measurement?.impedanceOhm ?? hardware.latest.impedanceOhm, deltaR: noDrop ? undefined : hardware.measurement?.deltaR ?? hardware.latest.deltaROhm,
   } : { time: '--:--:--', second: 0, v: undefined, i: undefined, p: undefined, pf: undefined, t: undefined, probe: hardware.outputs.k1, load: hardware.outputs.k2 }
   const current = mode === 'simulation' ? simCurrent : hardwareCurrent
   const rows = mode === 'simulation' ? simRows : hardwareRows
@@ -523,9 +577,11 @@ function App() {
     values: {
       voltageV: hardware.latest?.voltageV, currentA: hardware.latest?.currentA,
       powerW: hardware.latest?.powerW, temperatureC: hardware.latest?.temperatureC,
-      impedanceOhm: hardware.latest?.impedanceOhm,
+      impedanceOhm: hardware.measurement?.impedanceOhm ?? hardware.latest?.impedanceOhm,
     },
     outputs: hardware.outputs,
+    meterError: hardware.latest?.meterError,
+    boot: hardware.boot,
     devices: hardware.devices,
   }
   const lastSeen = hardware.latest?.receivedAt ? new Date(hardware.latest.receivedAt).toLocaleTimeString() : ''
@@ -543,7 +599,7 @@ function App() {
           events={events.map(item => `${item.time} · ${item.text}`)} mode={mode} supported={serialSupported} onConnect={connectDevice}
           health={mode === 'simulation' ? simAssessment.health : hardware.health}
           operating={mode === 'simulation' ? simAssessment.operating : hardware.operating}
-          impedanceOhm={mode === 'simulation' ? simImpedance : hardware.measurement?.impedanceOhm ?? hardware.latest?.impedanceOhm}
+          noDrop={noDrop} impedanceOhm={mode === 'simulation' ? simImpedance : hardware.measurement?.impedanceOhm ?? hardware.latest?.impedanceOhm}
           config={config} onSaveConfig={saveConfig} onSyncTime={syncTime} settingsPending={settingsPending} settingsSaved={settingsSaved} boot={settingsBoot}/>
       </section>
       <section className="platform-column" aria-label="触安桌面上位机">
@@ -563,12 +619,12 @@ function App() {
         {mode === 'hardware' && linkState === 'connected' && hardware.latest && Date.now() - hardware.latest.receivedAt > 3000 && <Alert type="warning" showIcon message="设备数据已陈旧" description="保留最后一次已知值并标记为陈旧，重新读取主机状态或检查串口连接。"/>}
         <div className="platform-grid">
           <div className="tool-card simulator-slot">
-            <SimulatorPanel state={boardState} mode={mode}/>
+            <SimulatorPanel state={boardState} mode={mode} noDrop={noDrop}/>
           </div>
           <div className="tool-card manager-slot">
             {mode === 'simulation'
               ? <DeviceManagerPanel values={hookValues} onChange={changeHook} onReset={resetHooks} tripped={simSafetyActive} tripReason={simSimulation.tripReason} onClearTrip={clearSimulationTrip}/>
-              : <HardwareManager hardware={hardware} linkState={linkState} lastSeen={lastSeen} onClearFault={clearHardwareFault} onRunMeasurement={runHardwareMeasurement}/>}
+              : <HardwareManager hardware={hardware} linkState={linkState} lastSeen={lastSeen} onClearFault={clearHardwareFault} onRunMeasurement={runHardwareMeasurement} onCancelMeasurement={cancelHardwareMeasurement} noDrop={noDrop}/>}
           </div>
         </div>
         <EventLog mode={mode} events={events} protocolLog={protocolLog} canFetch={linkState === 'connected'} onFetchDeviceLog={fetchDeviceLog} deviceLog={deviceLog} deviceLogHasMore={deviceLogHasMore} deviceLogHasRequested={deviceLogHasRequested}/>

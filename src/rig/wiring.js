@@ -1,7 +1,6 @@
 import { port } from './connectors.js'
 
-// The two measurement resistors share BOTH nodes. The socket has its own
-// switched live, but uses the same fused feed and I+ return as the probe.
+// TH1 and a single R1 are in series. The socket shares the fused feed and I+ return.
 export function mainsHarness(pins) {
   const live = 0xc7443e
   const neutral = 0x246bbf
@@ -24,8 +23,6 @@ export function mainsHarness(pins) {
   const frontZ = 2.98
   joint('fused', [-4.48, .32, -.24], live)
   joint('split', [feedX, .32, -.24], live)
-  joint('probeL', [-4.56, .207, probeZ], live)
-  joint('probeN', [-7.08, .207, probeZ], neutral)
   joint('return', [returnX, .34, socketZ], neutral)
   joint('psReturn', [-3.76, .34, frontZ], neutral)
   joint('sense', [-3.76, .35, .69], live)
@@ -36,13 +33,8 @@ export function mainsHarness(pins) {
   wire('split', 'K1.COM', 'k1', 'k1', [[feedX, .389, -1.2]])
   wire('split', 'K2.COM', 'k2', 'k2')
   wire('K1.NO', 'TH1.in', 'k1', 'k1')
-  wire('TH1.out', 'probeL', 'k1', 'k1')
-  for (const r of ['R1', 'R2']) {
-    const z = pins[r + '.in'].position[2]
-    wire('probeL', r + '.in', 'k1', 'k1', [[junctions.probeL.position[0], .207, z]])
-    wire(r + '.out', 'probeN', 'neutral', 'k1', [[junctions.probeN.position[0], .207, z]])
-  }
-  wire('probeN', 'return', 'neutral', 'k1', [[returnX, .34, probeZ]])
+  wire('TH1.out', 'R1.in', 'k1', 'k1')
+  wire('R1.out', 'return', 'neutral', 'k1', [[returnX, .34, probeZ]])
   // The outlet lead bridges the two transverse wires in one continuous arch.
   wire('K2.NO', 'J2.L', 'k2', 'k2', [
     [feedX, .389, .08], [feedX, .74, .39], [feedX, .74, .8],

@@ -75,7 +75,7 @@ function resistor(root, pins, name, z) {
     for (const dz of [-.24, .24]) screw(root, x + sign * .69, .128, z + dz, .046)
     for (const dz of [.112, .181]) box(root, aluminum, x, .38, z + sign * dz, 1.533, .107, .036, .012, .48)
   }
-  print(root, 'RX24   100Ω   100W', 0x54371a, x, .381, z, 1.195, .125)
+  print(root, 'R1   1 kΩ', 0x54371a, x, .381, z, 1.195, .125)
   for (const axis of [left, right]) {
     const p = [x, .207, z]
     shaft(root, ink, p, axis, .76, .849, .121)
@@ -155,8 +155,7 @@ export function addMains(root, pins, lamps) {
   fuse(root, pins)
   outlet(root, pins)
   thermalSwitch(root, pins)
-  resistor(root, pins, 'R1', -2.08)
-  resistor(root, pins, 'R2', -.96)
+  resistor(root, pins, 'R1', pins['TH1.out'].position[2])
   relays(root, pins, lamps)
   power(root, pins)
   meter(root, pins)

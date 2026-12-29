@@ -47,7 +47,7 @@ function ConnectionGuide({ supported, mode, boot, onConnect }) {
   </div>
 }
 
-function Overview({ current, connected, load, setLoad, rows, goTrend, probe, health, operating, impedanceOhm }) {
+function Overview({ current, connected, load, setLoad, rows, goTrend, probe, health, operating, impedanceOhm, noDrop }) {
   const Badge = !connected ? Unplug : probe ? Activity : health === 'critical' || operating === 'thermal_risk' ? ShieldAlert : load ? ShieldCheck : ShieldAlert
   const text = !connected ? '设备未连接' : probe ? '正在检测' : health === 'critical' ? '风险较高' : operating === 'thermal_risk' ? '温升异常' : health === 'degraded' ? '建议检查' : health === 'watch' ? '持续观察' : health === 'unknown' ? '数据待确认' : operating === 'high_load' ? '大负载运行' : load ? '运行正常' : '供电已关闭'
   const detail = !connected ? '连接设备后查看实时状态'
@@ -60,7 +60,8 @@ function Overview({ current, connected, load, setLoad, rows, goTrend, probe, hea
       <Badge size={58} strokeWidth={1.8}/>
       <h2>{text}</h2>
       <div>{detail}</div>
-      {Number.isFinite(impedanceOhm) && <small className="mobile-impedance">接触阻抗参考 {impedanceOhm.toFixed(3)} Ω</small>}
+      {noDrop ? <small className="mobile-impedance">接触阻抗参考 0.000 Ω · 未检出压降</small>
+        : Number.isFinite(impedanceOhm) && <small className="mobile-impedance">接触阻抗参考 {impedanceOhm.toFixed(3)} Ω</small>}
     </div>
     <Card className="readings">
       <div className="flex two">
@@ -87,7 +88,7 @@ function Overview({ current, connected, load, setLoad, rows, goTrend, probe, hea
 }
 
 export function Phone({ current, rows, connected, paused, load, setLoad, probe, onSettings, events,
-  mode = 'simulation', supported = false, onConnect, health = 'unknown', operating = 'unknown', impedanceOhm,
+  mode = 'simulation', supported = false, onConnect, health = 'unknown', operating = 'unknown', impedanceOhm, noDrop,
   config, onSaveConfig, onSyncTime, settingsPending = false, settingsSaved = true, boot }) {
   const container = useRef(null)
   const [page, setPage] = useState('home')
@@ -105,7 +106,7 @@ export function Phone({ current, rows, connected, paused, load, setLoad, probe, 
           </Lens>
         </div>
         {page === 'home' ? connected
-          ? <Overview {...{ current, connected, load, setLoad, probe, rows, health, operating, impedanceOhm }} goTrend={() => setPage('trend')}/>
+          ? <Overview {...{ current, connected, load, setLoad, probe, rows, health, operating, impedanceOhm, noDrop }} goTrend={() => setPage('trend')}/>
           : <ConnectionGuide {...{ supported, mode, boot, onConnect }}/>
           : page === 'trend'
             ? <div className="trend-page">

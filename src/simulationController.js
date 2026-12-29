@@ -7,7 +7,8 @@ const METER_FAULT = '电量计离线或数据无效'
 const SUPPLY_FAULT = '供电电压异常'
 const TEMPERATURE_TRIP = '温度达到断电阈值'
 const POWER_TRIP = '功率达到断电阈值'
-const IMPEDANCE_TRIP = '阻抗增量达到严重等级'
+const IMPEDANCE_TRIP = '总阻抗或阻抗增量达到断电阈值'
+const SAMPLE_MS = 100
 
 const nominalVoltage = v => Number.isFinite(v) && v >= 80 && v <= 280
 const withoutRelays = hooks => ({ ...hooks, outputs: { ...hooks.outputs, k1: false, k2: false } })
@@ -62,16 +63,19 @@ function finishPulse(pulse, probeResistanceOhm) {
   const { voltageV: v1, powerW: p1 } = pulse.before
   const { voltageV: v2, powerW: p2 } = pulse.after
   if (!nominalVoltage(v1) || !nominalVoltage(v2)) return failPulse(pulse, SUPPLY_FAULT)
-  const powerRatio = (p2 - p1) / (v1 ** 2 / probeResistanceOhm)
+  const powerRatio = (p2 - p1) / (v2 ** 2 / probeResistanceOhm)
   const currentStep = p2 / v2 - p1 / v1
   if (!Number.isFinite(powerRatio) || powerRatio < 0.7 || powerRatio > 1.3 || currentStep <= 0.1) {
     return failPulse({ ...pulse, powerRatio }, '探测功率阶跃不合理')
   }
-  if (v2 > v1) return failPulse({ ...pulse, powerRatio }, '探测期间电压反向变化')
+  if (v2 < v1) {
+    if (pulse.frames.some(frame => frame.voltageV >= v1)) return failPulse(pulse, '压降不稳定')
+    if (pulse.frames.some(frame => frame.sourceChanged)) return failPulse(pulse, '探测期间供电电压变化')
+  }
   return {
     ...pulse, status: 'success', valid: true, reason: '', powerRatio,
     completedAt: pulse.startedAt + pulse.elapsedMs,
-    impedanceOhm: (v1 - v2) / currentStep,
+    impedanceOhm: Math.max(0, v1 - v2) / currentStep,
   }
 }
 
@@ -84,14 +88,28 @@ function samplePulse(pulse, core, sample, tripReason) {
   if (physical.relays.k1.refused) return failPulse(next, 'K1 拒动')
   if (physical.thermalCutoutOpen) return failPulse(next, '探测支路过热，温控开关已断开')
   if (!measurement.valid) return failPulse(next, '阻抗样本无效')
-  if (physical.sourceVoltageV !== pulse.sourceVoltageV) return failPulse(next, '探测期间供电电压变化')
   if (pulse.loadConnected !== undefined && pulse.loadConnected !== physical.topology.loadBranch) {
     return failPulse(next, '探测期间主负载通断发生变化')
   }
   if (!physical.relays.k1.requested) return failPulse(next, '脉冲提前终止')
-  if (measurement.stable) next.after = readings(sample.values)
-  if (core.k1RequestMs >= PROBE_MAX_MS) return finishPulse(next, physical.probeResistanceOhm)
-  return next
+  if (core.k1RequestMs >= PROBE_MAX_MS) {
+    return failPulse(next, '脉冲内未取得稳定样本')
+  }
+  if (!measurement.stable || next.elapsedMs % SAMPLE_MS || pulse.sampledAt === next.elapsedMs) return next
+  next.sampledAt = next.elapsedMs
+  // The simulator knows the supply voltage. Do not attribute a supply change to the contact.
+  const frame = { ...readings(sample.values), sourceChanged: physical.sourceVoltageV !== pulse.sourceVoltageV }
+  const frames = [...(pulse.frames ?? []).slice(-3), frame]
+  next.frames = frames
+  if (frames.length < 4) return next
+  const mean = key => frames.reduce((sum, frame) => sum + frame[key], 0) / frames.length
+  const stable = (key, fraction, floor) => {
+    const values = frames.map(frame => frame[key])
+    return Math.max(...values) - Math.min(...values) <= Math.max(floor, mean(key) * fraction)
+  }
+  if (!stable('voltageV', 0.01, 1) || !stable('powerW', 0.1, 10)) return next
+  next.after = { voltageV: mean('voltageV'), currentA: mean('currentA'), powerW: mean('powerW'), powerFactor: mean('powerFactor') }
+  return finishPulse(next, physical.probeResistanceOhm)
 }
 
 /**
@@ -117,8 +135,10 @@ export function advanceSimulation(previous, hooks, config, dtMs = 0, clearTrip =
         (tripReason === IMPEDANCE_TRIP && !check.sample.measurement.valid)
       if (!check.reason && !missing) tripReason = ''
     }
-  } else if (input.outputs.k1 && !core?.last.physical.relays.k1.requested) {
+  } else if (input.outputs.k1 && !previous?.k1Requested) {
     pulse = beginPulse(previous, input)
+  } else if (input.outputs.k1 && pulse?.status !== 'running') {
+    drive = { ...input, outputs: { ...input.outputs, k1: false } }
   }
 
   let view
@@ -127,22 +147,22 @@ export function advanceSimulation(previous, hooks, config, dtMs = 0, clearTrip =
     view = observe(core, drive, limits)
     tripReason ||= view.reason
     pulse = samplePulse(pulse, core, view.sample, tripReason)
-    if (tripReason && (drive.outputs.k1 || drive.outputs.k2)) {
-      drive = withoutRelays(input)
+    if ((tripReason && (drive.outputs.k1 || drive.outputs.k2)) || (drive.outputs.k1 && pulse?.status !== 'running')) {
+      drive = tripReason ? withoutRelays(input) : { ...drive, outputs: { ...drive.outputs, k1: false } }
       core = stepPhysicalSimulation(core, drive, 0)
       view = observe(core, drive, limits)
     }
   }
 
-  // Check instantaneous faults before integrating. Sample the energized
-  // circuit just before release even if one UI step spans the whole pulse.
+  // Split long UI updates at sampling boundaries and release immediately on completion.
   advance(0)
-  const remaining = PROBE_MAX_MS - core.k1RequestMs
-  if (pulse?.status === 'running' && dt >= remaining && remaining > 1) {
-    advance(remaining - 1)
-    advance(1)
-    if (dt > remaining) advance(dt - remaining)
-  } else if (dt > 0) advance(dt)
+  let remaining = dt
+  while (pulse?.status === 'running' && remaining > 0) {
+    const step = Math.min(remaining, SAMPLE_MS - (core.k1RequestMs % SAMPLE_MS))
+    advance(step)
+    remaining -= step
+  }
+  if (remaining > 0) advance(remaining)
 
   const { sample } = view
   const { physical, measurement } = core.last
@@ -158,5 +178,5 @@ export function advanceSimulation(previous, hooks, config, dtMs = 0, clearTrip =
     ...sample, physical, measurement, outputs,
     health: assessment.health, operating: assessment.operating, tripRequested: assessment.tripRequested,
   }
-  return { core, board, assessment, tripReason, pulse }
+  return { core, board, assessment, tripReason, pulse, k1Requested: input.outputs.k1 }
 }

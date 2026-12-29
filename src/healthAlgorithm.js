@@ -3,7 +3,8 @@
 export const DEFAULT_DEVICE_CONFIG = Object.freeze({
   healthWarnDeltaOhm: 0.25,
   healthHighDeltaOhm: 0.40,
-  healthCriticalDeltaOhm: 0.80,
+  healthCriticalDeltaOhm: 10,
+  cutResistanceOhm: 10,
   alarmPowerW: 1800,
   cutPowerW: 2200,
   alarmTempC: 65,
@@ -40,6 +41,8 @@ export function assessDevice(sample, baseline, config = DEFAULT_DEVICE_CONFIG) {
   const deltaROhm = Number.isFinite(smoothedImpedance) && Number.isFinite(baseline?.impedanceOhm)
     ? smoothedImpedance - baseline.impedanceOhm
     : undefined
+  const totalTrip = Number.isFinite(smoothedImpedance) && smoothedImpedance >= config.cutResistanceOhm
+  const deltaTrip = deltaROhm !== undefined && deltaROhm >= config.healthCriticalDeltaOhm
   const safeCurrent = Math.max(Math.abs(sample.currentA), 0.35)
   const thermalRisePerAmpSquared = temperatureValid && Number.isFinite(baseline?.temperatureC)
     ? (sample.temperatureC - baseline.temperatureC) / (safeCurrent * safeCurrent)
@@ -54,12 +57,12 @@ export function assessDevice(sample, baseline, config = DEFAULT_DEVICE_CONFIG) {
 
   let health = 'healthy'
   const reasons = []
-  if (deltaROhm === undefined) {
+  if (totalTrip || deltaTrip) {
+    health = 'critical'
+    reasons.push(totalTrip ? '总阻抗达到断电阈值' : '阻抗增量达到断电阈值')
+  } else if (deltaROhm === undefined) {
     health = 'unknown'
     reasons.push('尚无足够有效阻抗样本，等待建立基线')
-  } else if (deltaROhm >= config.healthCriticalDeltaOhm) {
-    health = 'critical'
-    reasons.push('阻抗增量达到严重等级')
   } else if (deltaROhm >= config.healthHighDeltaOhm) {
     health = 'degraded'
     reasons.push('阻抗增量持续偏高')
@@ -83,7 +86,7 @@ export function assessDevice(sample, baseline, config = DEFAULT_DEVICE_CONFIG) {
 
   const tripRequested = sample.powerW >= config.cutPowerW ||
     (temperatureValid && sample.temperatureC >= config.cutTempC) ||
-    deltaROhm !== undefined && deltaROhm >= config.healthCriticalDeltaOhm
+    totalTrip || deltaTrip
 
   let operating = 'normal_load'
   if (faults.temperatureOpen || faults.temperatureOffline) operating = 'sensor_fault'

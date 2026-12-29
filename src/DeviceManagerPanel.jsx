@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { MAX_CONTACT_OHM, MAX_PROBE_OHM, PROBE_MAX_MS } from './simulationCore.js'
 import { mergeDeviceHookValues, normalizeDeviceHookValues } from './deviceHooks'
 import './simulator.css'
 
@@ -18,7 +19,7 @@ const presets = [
   }],
   ['严重阻值异常', {
     meter: { online: true, frameError: false, calibrationFault: false, stale: false },
-    measurement: { impedanceOhm: 1.05, valid: true },
+    measurement: { impedanceOhm: 10, valid: true },
     temperature: { override: true, temperatureC: 69, online: true, probeOpen: false, timeout: false, crcError: false, stale: false },
     outputs: { k1: false, k2: true },
     faults: { serialError: false, k1Stuck: false, k1Refused: false, k2Stuck: false, k2Refused: false },
@@ -99,9 +100,9 @@ export function DeviceManagerPanel({
           {field('meter', 'voltageV', '供电电压 · V', 0, 300, 0.1)}
           {field('meter', 'powerW', '额定功率（230 V）· W', 0, 7360, 0.1)}
           {field('meter', 'powerFactor', '负载功率因数', 0.05, 1, 0.01)}
-          {field('measurement', 'impedanceOhm', '接触电阻 · Ω', 0, 5, 0.01)}
+          {field('measurement', 'impedanceOhm', '接触电阻 · Ω', 0, MAX_CONTACT_OHM, 0.01)}
           {field('environment', 'ambientC', '环境温度 · °C', -40, 120, 0.1)}
-          {field('environment', 'probeResistanceOhm', '探测电阻 · Ω', 1, 500, 0.1)}
+          {field('environment', 'probeResistanceOhm', '探测电阻 R1 · Ω', 1, MAX_PROBE_OHM, 0.1)}
         </div>
       </section>
       <section className="og-manager-group" aria-labelledby="og-hook-output-heading">
@@ -109,7 +110,7 @@ export function DeviceManagerPanel({
         <div className="og-manager-switches">
           <button type="button" className="og-manager-reset" disabled={disabled || tripped || inputs.outputs.k1}
             onClick={() => { if (!inputs.outputs.k1) update({ outputs: { k1: true } }) }}>
-            {inputs.outputs.k1 && !tripped ? 'K1 探测中' : 'K1 脉冲 · 800 ms'}
+            {inputs.outputs.k1 && !tripped ? 'K1 探测中' : `K1 脉冲 · ${PROBE_MAX_MS / 1000} 秒`}
           </button>
           {toggle('outputs', 'k2', 'K2 主负载', tripped)}
           {toggle('outputs', 'ledGreen', '绿灯')}

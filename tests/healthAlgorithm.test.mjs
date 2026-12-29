@@ -56,7 +56,11 @@ test('three recent impedance samples suppress an isolated measurement spike', ()
 })
 
 test('critical resistance or absolute cut limits request host arbitration', () => {
-  assert.equal(assessDevice(sample({ impedanceOhm: 1.0 }), baseline).tripRequested, true)
+  for (const impedanceOhm of [1.0, 5.111, 9.999]) {
+    assert.equal(assessDevice(sample({ impedanceOhm }), baseline).tripRequested, false)
+  }
+  assert.equal(assessDevice(sample({ impedanceOhm: 10 }), baseline).tripRequested, true)
+  assert.equal(assessDevice(sample({ impedanceOhm: 10.59 }), { impedanceOhm: 0.59 }).tripRequested, true)
   assert.equal(assessDevice(sample({ temperatureC: 80 }), baseline).tripRequested, true)
   assert.equal(assessDevice(sample({ powerW: 2200 }), baseline).tripRequested, true)
 })

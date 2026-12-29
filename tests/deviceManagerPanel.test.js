@@ -36,7 +36,7 @@ test('latched trip explains its cause and requires the explicit manual acknowled
     collect(DeviceManagerPanel(props))
     const clearButton = controls.find(control => control.type === 'button' && control.props.children === '人工确认故障已处理')
     const resetButton = controls.find(control => control.type === 'button' && control.props.children === '恢复默认')
-    const k1Button = controls.find(control => control.type === 'button' && String(control.props.children).includes('800 ms'))
+    const k1Button = controls.find(control => control.type === 'button' && control.props.children === 'K1 脉冲 · 5 秒')
 
     assert.ok(clearButton)
     clearButton.props.onClick()
@@ -66,7 +66,7 @@ test('contact deterioration demo presets emit warning and trip scenarios', async
     const { DeviceManagerPanel } = await server.ssrLoadModule('/DeviceManagerPanel.jsx')
     for (const [label, expectedOhm, expectedTemp] of [
       ['接触退化预警', 0.50, 66],
-      ['严重阻值异常', 1.05, 69],
+      ['严重阻值异常', 10, 69],
     ]) {
       let next
       const props = { values: {}, onChange: value => { next = value } }

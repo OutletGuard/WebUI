@@ -11,7 +11,7 @@ const solve = hooks => stepPhysicalSimulation(createPhysicalSimulation(), hooks,
 test('defaults separate environment, circuit and inactive readout overrides', () => {
   const values = normalizeDeviceHookValues()
   assert.deepEqual(values, DEFAULT_DEVICE_HOOK_VALUES)
-  assert.deepEqual(values.environment, { ambientC: 26, probeResistanceOhm: 50 })
+  assert.deepEqual(values.environment, { ambientC: 26, probeResistanceOhm: 1000 })
   assert.equal(values.temperature.override, false)
   assert.equal(values.meter.override, false)
   assert.equal('currentA' in values.meter, false)
@@ -28,7 +28,7 @@ test('range checks apply independently to physical settings and readouts', () =>
   const values = normalizeDeviceHookValues({
     meter: { voltageV: 315, powerW: -5, powerFactor: 0, readPowerFactor: 0, readCurrentA: 40 },
     environment: { ambientC: -100, probeResistanceOhm: 0 },
-    measurement: { impedanceOhm: 10 },
+    measurement: { impedanceOhm: 25 },
     temperature: { temperatureC: 300 },
   })
   assert.equal(values.meter.voltageV, 300)
@@ -37,7 +37,7 @@ test('range checks apply independently to physical settings and readouts', () =>
   assert.equal(values.meter.readPowerFactor, 0)
   assert.equal(values.meter.readCurrentA, 32)
   assert.deepEqual(values.environment, { ambientC: -40, probeResistanceOhm: 1 })
-  assert.equal(values.measurement.impedanceOhm, 5)
+  assert.equal(values.measurement.impedanceOhm, 20)
   assert.equal(values.temperature.temperatureC, 200)
   const changed = mergeDeviceHookValues(values, { environment: { ambientC: '24.6' }, meter: { readCurrentA: 0 } })
   assert.deepEqual(changed.environment, { ambientC: 24.6, probeResistanceOhm: 1 })

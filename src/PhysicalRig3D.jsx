@@ -300,7 +300,7 @@ export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation'
       <button type="button" className="og-rig-preset" onClick={() => viewRef.current?.overhead()} aria-label="俯视">俯视</button>
       <button type="button" className="og-rig-preset" onClick={() => viewRef.current?.reset()} aria-label="复位视角">复位</button>
     </div>
-    {coreOnly && <span className="og-rig-flow-legend"><i aria-hidden="true" />I+ 回流 · R1 ∥ R2 · 光点表示电流</span>}
+    {coreOnly && <span className="og-rig-flow-legend"><i aria-hidden="true" />I+ 回流 · 单支路 R1 {physical.probeResistanceOhm ?? 1000} Ω · 光点表示电流</span>}
     <span className="og-rig-hint">拖拽旋转 · 滚轮缩放 · 拖动底边调高度</span>
     <div className="og-rig-resize" role="separator" tabIndex={0} aria-orientation="horizontal"
       aria-label="调整演示区高度" aria-controls={canvasId}

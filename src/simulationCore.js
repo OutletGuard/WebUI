@@ -5,16 +5,18 @@
  * The thermal parameters are illustrative, pending bench calibration.
  */
 export const SIMULATION_MODEL_VERSION = 'physical-discrete-v2'
-export const PROBE_MAX_MS = 800
+export const PROBE_MAX_MS = 5000
+export const PROBE_SETTLE_MS = 2000
+export const MAX_PROBE_OHM = 2000
+export const MAX_CONTACT_OHM = 20
 // V3 BOM specifies a normally closed 95 °C KSD9700. The return temperature
 // is an illustrative 20 °C hysteresis pending bench data for the exact part.
 export const PROBE_TRIP_C = 95
 export const PROBE_RESET_C = 75
 const RATED_V = 230
-const SETTLE_MS = 250
 
 export const DEFAULT_PHYSICAL_MODEL = Object.freeze({
-  probeResistanceOhm: 50,
+  probeResistanceOhm: 1000,
   thermalCapacityJPerC: 85,
   coolingWPerC: 0.85,
   probeThermalCapacityJPerC: 130,
@@ -134,8 +136,8 @@ export function stepPhysicalSimulation(previous, input = {}, dtMs = 500) {
   const serialOnline = !faults.serialError
   const sourceVoltageV = clamp(finite(meter.voltageV, 231.8), 0, 300)
   const ambientC = clamp(finite(environment.ambientC, 26), -40, 120)
-  const contactResistanceOhm = clamp(finite(measurement.impedanceOhm, 0.18), 0, 5)
-  const probeResistanceOhm = clamp(finite(environment.probeResistanceOhm, state.model.probeResistanceOhm), 1, 500)
+  const contactResistanceOhm = clamp(finite(measurement.impedanceOhm, 0.18), 0, MAX_CONTACT_OHM)
+  const probeResistanceOhm = clamp(finite(environment.probeResistanceOhm, state.model.probeResistanceOhm), 1, MAX_PROBE_OHM)
   const nominalPowerW = clamp(finite(meter.powerW, 423.1), 0, 7360)
   // PF=0 cannot define finite impedance from a positive active power rating.
   const loadPf = clamp(finite(meter.powerFactor, 0.99), 0.05, 1)
@@ -170,7 +172,7 @@ export function stepPhysicalSimulation(previous, input = {}, dtMs = 500) {
   // This is the hook's known resistance. A simulated pulse has separate quality
   // flags so an injected parameter cannot be confused with a completed test.
   const valid = powered && meterOnline && measurement.valid !== false
-  const stable = valid && commandK1 && probeConnected && !faults.k1Stuck && state.probeOnMs >= SETTLE_MS
+  const stable = valid && commandK1 && probeConnected && !faults.k1Stuck && state.probeOnMs >= PROBE_SETTLE_MS
   const impedanceOhm = valid ? contactResistanceOhm : undefined
   const physical = {
     model: SIMULATION_MODEL_VERSION,

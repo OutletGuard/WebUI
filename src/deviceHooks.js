@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
+import { DEFAULT_PHYSICAL_MODEL, MAX_CONTACT_OHM, MAX_PROBE_OHM } from './simulationCore.js'
 
 /**
  * External simulator input contract. Keep this adapter outside the firmware
@@ -32,7 +33,7 @@ export const DEFAULT_DEVICE_HOOK_VALUES = Object.freeze({
   }),
   environment: Object.freeze({
     ambientC: 26,
-    probeResistanceOhm: 50,
+    probeResistanceOhm: DEFAULT_PHYSICAL_MODEL.probeResistanceOhm,
   }),
   measurement: Object.freeze({
     impedanceOhm: 0.18,
@@ -101,10 +102,10 @@ export function normalizeDeviceHookValues(input = {}) {
     },
     environment: {
       ambientC: finiteNumber(environment.ambientC, DEFAULT_DEVICE_HOOK_VALUES.environment.ambientC, -40, 120),
-      probeResistanceOhm: finiteNumber(environment.probeResistanceOhm, DEFAULT_DEVICE_HOOK_VALUES.environment.probeResistanceOhm, 1, 500),
+      probeResistanceOhm: finiteNumber(environment.probeResistanceOhm, DEFAULT_DEVICE_HOOK_VALUES.environment.probeResistanceOhm, 1, MAX_PROBE_OHM),
     },
     measurement: {
-      impedanceOhm: finiteNumber(measurement.impedanceOhm, DEFAULT_DEVICE_HOOK_VALUES.measurement.impedanceOhm, 0, 5),
+      impedanceOhm: finiteNumber(measurement.impedanceOhm, DEFAULT_DEVICE_HOOK_VALUES.measurement.impedanceOhm, 0, MAX_CONTACT_OHM),
       valid: asBoolean(measurement.valid, DEFAULT_DEVICE_HOOK_VALUES.measurement.valid),
     },
     outputs: {

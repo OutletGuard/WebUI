@@ -1,6 +1,34 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fieldBoolean, fieldNumber, fieldText, healthGrade, operatingState } from '../src/fieldMapping.js'
+import { fieldBoolean, fieldNumber, fieldText, healthGrade, measurementFailure, meterStatus, isNoDropResult, operatingState } from '../src/fieldMapping.js'
+
+test('only an explicit no-drop frame with a zero display floor qualifies', () => {
+  const fields = { RESULT: 'NO_DROP', R_MOHM: '0', VALID: '0', V1_X100: '23149', V2_X100: '23195' }
+  assert.equal(isNoDropResult(fields), true)
+  const validZero = { RESULT: 'OK', R_MOHM: '0', METHOD: 'CLAMP_ZERO' }
+  assert.equal(isNoDropResult(validZero), false)
+  assert.equal(fieldNumber(validZero, ['R_MOHM'], 1000), 0)
+  assert.equal(isNoDropResult({ ...fields, VALID: '1' }), false)
+  assert.equal(isNoDropResult({ ...fields, RESULT: 'ERROR' }), false)
+  assert.equal(isNoDropResult({ ...fields, R_MOHM: '100' }), false)
+})
+
+test('measurement diagnostics distinguish no pulse, an unresolved drop and cooldown', () => {
+  assert.match(measurementFailure({ NAME: 'BASELINE_TIMEOUT', NP1: '0' }), /K1 未接通.*新功率 0 帧/)
+  assert.match(measurementFailure({ NAME: 'MEASURE_NO_VOLTAGE_DROP', V1_X100: '23149', V2_X100: '23149' }), /231\.49 → 231\.49 V/)
+  assert.match(measurementFailure({ NAME: 'MEASURE_DROP_TIMEOUT' }), /5 秒内未取得连续 4 帧稳定压降/)
+  assert.match(measurementFailure({ CODE: 'PROBE_COOLDOWN' }), /K1 断开满 10 秒/)
+})
+
+test('meter status distinguishes pending power, stale power and loss of frames', () => {
+  assert.equal(meterStatus(true, 'P_WAIT'), '等待新功率')
+  assert.equal(meterStatus(false, 'P_STALE'), '功率更新超时')
+  assert.equal(meterStatus(false, 'P_STALE', 'WAIT_METER'), '等待首次功率')
+  assert.equal(meterStatus(false, 'P_STALE', 'READY'), '功率更新超时')
+  assert.equal(meterStatus(false, 'NO_FRAME'), '通信超时')
+  assert.equal(meterStatus(false, 'P_WAIT'), '计量异常')
+  assert.equal(meterStatus(true, 'NONE'), '在线')
+})
 
 test('numeric aliases use their own scale without scaling a simultaneous direct field', () => {
   assert.equal(fieldNumber({ V: '230.4', V_X100: '23180' }, ['V', 'V_X100'], { V_X100: 100 }), 230.4)
