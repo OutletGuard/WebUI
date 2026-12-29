@@ -3,20 +3,22 @@ import { port, terminal, header, bentPin } from './connectors.js'
 
 const blue = 0x347bbb
 const teal = 0x279785
+const front = [0, 0, 1]
 
 function input(root, pins) {
-  box(root, 0x66889f, -6.55, .059, .08, .56, .118, 1.17, .044)
+  const x = -6.77
+  box(root, 0x66889f, x, .059, .08, .56, .118, 1.17, .044)
   for (const [i, label] of ['L', 'N', 'PE'].entries()) {
     const z = -.24 + i * .32
-    pins['J1.' + label] = terminal(root, -6.55, .118, z, right, label, [0xb2544b, blue, teal][i])
-    shaft(root, ink, [-6.72, .287, z], left, 0, .14, .081)
-    shaft(root, steel, [-6.72, .287, z], left, .05, .08, .085, .65)
+    pins['J1.' + label] = terminal(root, x, .118, z, right, label, [0xb2544b, blue, teal][i])
+    shaft(root, ink, [x - .17, .287, z], left, 0, .14, .081)
+    shaft(root, steel, [x - .17, .287, z], left, .05, .08, .085, .65)
   }
-  print(root, 'J1   AC IN', 0x42627b, -6.53, .006, -.69, .57, .116)
+  print(root, 'J1   AC IN', 0x42627b, x, .006, -.65, .57, .116)
 }
 
 function fuse(root, pins) {
-  const c = [-5.26, .289, -.24]
+  const c = [-5.48, .289, -.24]
   box(root, 0x30465b, c[0], .067, c[2], 1.29, .133, .402, .052)
   shaft(root, 0xf6f3e5, c, right, -.38, .38, .148)
   print(root, 'F1   15 A', 0x4e6171, c[0], .438, c[2], .49, .113)
@@ -34,8 +36,8 @@ function fuse(root, pins) {
 }
 
 function outlet(root, pins) {
-  const x = -5.35
-  const z = 1.38
+  const x = -5.82
+  const z = 1.78
   box(root, 0x577087, x, .186, z, 1.58, .353, 1.54, .092)
   box(root, 0xabc0d0, x, .381, z, 1.785, .095, 1.68, .044)
   box(root, 0xeef4f8, x, .483, z, 1.8, .179, 1.71, .075)
@@ -45,26 +47,27 @@ function outlet(root, pins) {
     box(root, 0x8294a6, x + dx, .612, z + dz, .117, .012, .33, .006).rotation.y = angle
     box(root, 0x1f2d39, x + dx, .619, z + dz, .084, .007, .302).rotation.y = angle
   }
-  for (const [i, label] of ['L', 'N', 'PE'].entries()) {
-    pins['J2.' + label] = terminal(root, -4.385, .066, .97 + i * .37, right, label, 0x526d84)
-  }
+  // Face the load terminals towards the same two buses as the test load.
+  pins['J2.L'] = terminal(root, x + .99, .066, z, right, 'L', 0x526d84)
+  pins['J2.N'] = terminal(root, x - .99, .066, z, left, 'N', 0x526d84)
+  pins['J2.PE'] = terminal(root, x, .066, z - .93, back, 'PE', 0x526d84)
 }
 
 function thermalSwitch(root, pins) {
-  const x = -3.878
-  const z = -1.71
+  const x = -4.02
+  const z = -1.52
   box(root, 0x384d62, x, .14, z, .404, .28, .425, .065)
   cylinder(root, steel, x, .3, z, .192, .116, .65, 32)
   cylinder(root, 0xe6edf3, x, .357, z, .155, .017, .35)
   print(root, '95°C', ink, x, .368, z, .232, .091)
   shaft(root, steel, [x, .183, z], left, .2, .276, .051, .65)
-  shaft(root, steel, [x, .183, z], [0,0,1], .2, .278, .051, .65)
+  shaft(root, steel, [x, .183, z], right, .2, .278, .051, .65)
   pins['TH1.out'] = port([x - .267, .183, z], left, .038)
-  pins['TH1.in'] = port([x, .183, z + .271], [0,0,1], .053)
+  pins['TH1.in'] = port([x + .267, .183, z], right, .053)
 }
 
 function resistor(root, pins, name, z) {
-  const x = -5.388
+  const x = -5.82
   const aluminum = 0xe1a14d
   box(root, aluminum, x, .06, z, 1.585, .12, .602, .031, .48)
   box(root, 0xc78236, x, .215, z, 1.54, .323, .433, .06, .48)
@@ -83,7 +86,7 @@ function resistor(root, pins, name, z) {
 }
 
 function relays(root, pins, lamps) {
-  pcb(root, 0x355b80, -2.5, -.72, 1.93, 2.39)
+  pcb(root, 0x355b80, -2.5, -.8, 1.93, 2.23)
   for (const [i, name] of ['K1', 'K2'].entries()) {
     const z = -1.2 + i * .96
     const x = -2.587
@@ -130,13 +133,13 @@ function power(root, pins) {
 
 function meter(root, pins) {
   pcb(root, 0x347f82, .116, 1.54, 2.361, 1.37)
-  for (const [i, label] of ['I+', 'N', 'L'].entries()) {
-    pins['HLW.' + label] = terminal(root, -.644 + .343 * i, top, 1.098, back, label, teal)
-  }
-  chip(root, -.39, 1.754, .33, 4)
+  pins['HLW.L'] = terminal(root, -.644, top, 1.098, back, 'L', teal)
+  pins['HLW.N'] = terminal(root, -.301, top, 1.098, back, 'N', teal)
+  pins['HLW.I+'] = terminal(root, -.644, top, 1.982, front, 'I+', teal)
+  chip(root, -.21, 1.754, .33, 4)
   chip(root, .673, 1.612, .347, 4)
   for (const z of [1.19, 1.368, 1.544, 1.718, 1.894]) smd(root, .123, z, ink)
-  for (const z of [1.44, 1.593, 1.746, 1.899]) smd(root, -.84, z)
+  for (const z of [1.44, 1.593, 1.746, 1.899]) smd(root, -.88, z, 0xa08967, .11)
   box(root, 0x23555d, .333, top, 1.564, .046, .004, 1.042)
   print(root, 'HLW8032', silk, .708, top, 1.128, .554, .118)
   print(root, 'ISOLATED', silk, .686, top, 2.034, .468, .081)
@@ -152,8 +155,8 @@ export function addMains(root, pins, lamps) {
   fuse(root, pins)
   outlet(root, pins)
   thermalSwitch(root, pins)
-  resistor(root, pins, 'R1', -1.804)
-  resistor(root, pins, 'R2', -1.026)
+  resistor(root, pins, 'R1', -2.08)
+  resistor(root, pins, 'R2', -.96)
   relays(root, pins, lamps)
   power(root, pins)
   meter(root, pins)

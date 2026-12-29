@@ -86,19 +86,36 @@ function roundedPath(points) {
 export function cableCurve(start, end, guides) {
   const mouth = p => offset(p.position, p.axis, -.009)
   const exit = p => offset(p.position, p.axis, p.straight)
-  const points = [mouth(start), exit(start), ...guides, exit(end), mouth(end)].map(p => new THREE.Vector3(...p))
-  const path = roundedPath(points)
-  // Sample each bend separately. A long straight run must not steal all
-  // of the segments from a tiny bend next to a crimp.
-  const samples = path.getPoints(8)
-  const curve = new THREE.CatmullRomCurve3(samples)
-  curve.getPointAt = (t, target) => curve.getPoint(t, target)
-  curve.getTangentAt = (t, target) => curve.getTangent(t, target)
-  return curve
+  const points = []
+  for (const xyz of [mouth(start), exit(start), ...guides, exit(end), mouth(end)]) {
+    const point = new THREE.Vector3(...xyz)
+    const last = points.at(-1)
+    if (last && last.distanceTo(point) < .00001) continue
+    // Combine straight sections before rounding. A joint has no exit stub.
+    if (points.length > 1 && last.clone().sub(points.at(-2)).normalize()
+      .dot(point.clone().sub(last).normalize()) > .999999) points.pop()
+    points.push(point)
+  }
+  return roundedPath(points)
 }
 
-export function cableGeometry(start, end, guides, radius) {
-  const curve = cableCurve(start, end, guides)
-  const steps = Math.max(24, curve.points.length * 8)
-  return new THREE.TubeGeometry(curve, steps, radius, 10, false)
+export function cableGeometry(curve, radius) {
+  // Spend the tube rings on the bends, regardless of the length of the
+  // straight runs. Keep the underlying curve arc-length based for animation.
+  const rings = [{ part: curve.curves[0], t: 0 }]
+  for (const part of curve.curves) {
+    const count = part.isLineCurve3 ? 1 : 8
+    for (let i = 1; i <= count; i++) rings.push({ part, t: i / count })
+  }
+  const steps = rings.length - 1
+  const tube = new THREE.Curve()
+  tube.getPointAt = (u, target) => {
+    const { part, t } = rings[Math.round(u * steps)]
+    return part.getPoint(t, target)
+  }
+  tube.getTangentAt = (u, target) => {
+    const { part, t } = rings[Math.round(u * steps)]
+    return part.getTangent(t, target)
+  }
+  return new THREE.TubeGeometry(tube, steps, radius, 10, false)
 }

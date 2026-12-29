@@ -3,16 +3,12 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { addMains } from './rig/mains.js'
 import { addControl } from './rig/control.js'
-import { cableGeometry, cableCurve, port } from './rig/connectors.js'
+import { cableGeometry, cableCurve } from './rig/connectors.js'
+import { connectLowVoltage } from './rig/auxiliary.js'
+import { currentPaths, mainsHarness } from './rig/wiring.js'
 import { rigView } from './rig/view.js'
 
-const COLORS = Object.freeze({
-  mainsL: 0xb74747,
-  mainsN: 0x3975bd,
-  earth: 0x3b8759,
-  signal: 0x64798b,
-  power: 0x3d9b79,
-})
+const pulseSpacing = 1.08
 
 function lighting(scene) {
   scene.background = new THREE.Color(0xf3f7fa)
@@ -45,28 +41,32 @@ function addCable(root, dynamic, name, start, end, guides, color, key, radius = 
   if (!start || !end) return
   const material = new THREE.MeshStandardMaterial({ color, roughness: .48, metalness: .06 })
   const curve = cableCurve(start, end, guides)
-  const mesh = new THREE.Mesh(cableGeometry(start, end, guides, radius), material)
+  const mesh = new THREE.Mesh(cableGeometry(curve, radius), material)
   mesh.castShadow = mesh.receiveShadow = true
-  mesh.userData = { name, baseColor: color, key, material, core: ['supply', 'k1', 'k2', 'neutral', 'earth'].includes(key), flow, curve }
+  mesh.userData = { name, core: ['supply', 'k1', 'k2', 'neutral', 'earth'].includes(key), flow, curve }
   root.add(mesh)
   dynamic.cables.push(mesh)
   if (flow) {
-    mesh.material.emissive = new THREE.Color(0x000000)
-    for (let index = 0; index < 3; index += 1) {
+    material.emissive.setHex(key === 'neutral' ? 0x135cba : 0xc83818)
+    material.emissiveIntensity = 0
+    // Share a pulse phase at junctions, including the second incoming leg
+    // at the collector. Distance along the curve sets speed, not wire count.
+    const length = curve.getLength()
+    const arrival = dynamic.phases.get(end)
+    const phase = dynamic.phases.get(start) ?? (arrival === undefined ? 0 : arrival - length)
+    dynamic.phases.set(end, (phase + length) % pulseSpacing)
+    for (let index = 0; index < Math.ceil(length / pulseSpacing); index += 1) {
       const bead = new THREE.Mesh(
-        new THREE.SphereGeometry(Math.max(.072, radius * 2.05), 16, 10),
+        new THREE.SphereGeometry(.061, 16, 10),
         new THREE.MeshBasicMaterial({ color: 0xffa132, toneMapped: false, transparent: true, opacity: .98 }),
       )
       const halo = new THREE.Mesh(
-        new THREE.SphereGeometry(Math.max(.145, radius * 3.3), 16, 10),
+        new THREE.SphereGeometry(.117, 16, 10),
         new THREE.MeshBasicMaterial({ color: 0xffa132, toneMapped: false, transparent: true, opacity: .2, depthWrite: false, blending: THREE.AdditiveBlending }),
       )
       bead.visible = false
       halo.visible = false
-      bead.castShadow = false
-      halo.castShadow = false
-      bead.userData = { cable: mesh, offset: index / 3, halo }
-      halo.userData = { bead }
+      bead.userData = { cable: mesh, offset: index * pulseSpacing, length, phase, halo }
       root.add(bead)
       root.add(halo)
       dynamic.flowBeads.push(bead)
@@ -75,94 +75,31 @@ function addCable(root, dynamic, name, start, end, guides, color, key, radius = 
   return mesh
 }
 
-function connectStrong(root, dynamic, pins) {
-  const { mainsL: L, mainsN: N, earth: PE } = COLORS
-  // A raised wire plane keeps the high-voltage topology readable while all
-  // physical modules and their terminals remain present underneath it.
-  const y = .48
-  const guide = (...points) => points.map(([x, z], index) => [x, y + (index === 0 || index === points.length - 1 ? .01 : 0), z])
-  const railY = .49
-  const iPlusRailA = port([-6.95, railY, 2.58], [-1, 0, 0])
-  const iPlusRailB = port([-.56, railY, 2.58], [1, 0, 0])
-  addCable(root, dynamic, 'L-in-fuse', pins['J1.L'], pins['F1.in'], guide([-6.05, -.24]), L, 'supply', .036, 'mains')
-  addCable(root, dynamic, 'fuse-K1', pins['F1.out'], pins['K1.COM'], guide([-4.12, -.24], [-4.12, -1.2]), L, 'supply', .036, 'k1')
-  addCable(root, dynamic, 'fuse-K2', pins['F1.out'], pins['K2.COM'], guide([-4.12, -.24]), L, 'supply', .036, 'k2')
-  addCable(root, dynamic, 'fuse-meter-L', pins['F1.out'], pins['HLW.L'], guide([-4.55, .06], [-.05, .06], [-.05, .83]), L, 'supply', .03)
-  addCable(root, dynamic, 'fuse-PS1-L', pins['F1.out'], pins['PS1.L'], guide([-4.45, .36], [-3.7, .36]), L, 'supply', .03, 'ps1')
-  addCable(root, dynamic, 'K1-TH1', pins['K1.NO'], pins['TH1.in'], guide([-3.92, -1.52]), L, 'k1', .034, 'k1')
-  addCable(root, dynamic, 'TH1-R1', pins['TH1.out'], pins['R1.in'], guide([-4.24, -1.71], [-4.24, -1.8]), L, 'k1', .03, 'k1')
-  addCable(root, dynamic, 'TH1-R2', pins['TH1.out'], pins['R2.in'], guide([-4.24, -1.71], [-4.24, -1.02]), L, 'k1', .03, 'k1')
-  addCable(root, dynamic, 'K2-outlet-L', pins['K2.NO'], pins['J2.L'], guide([-3.82, .08], [-3.82, .97]), L, 'k2', .036, 'k2')
-  addCable(root, dynamic, 'J1-N-meter-N', pins['J1.N'], pins['HLW.N'], guide([-5.85, .05], [-.3, .05], [-.3, .83]), N, 'neutral', .031)
-  addCable(root, dynamic, 'J1-PE-outlet-PE', pins['J1.PE'], pins['J2.PE'], guide([-5.9, .4], [-4.05, .4], [-4.05, 1.71]), PE, 'earth', .032)
-
-  // A single visible return manifold makes the two RX24 loads read as parallel
-  // branches. J2.N and PS1.N join I+ here, while J1.N remains on HLW.N.
-  addCable(root, dynamic, 'I+-return-bus', iPlusRailA, iPlusRailB, [], N, 'neutral', .038)
-  const taps = [
-    ['R1-meter-I+', pins['R1.out'], -5.95, -1.804, 'k1', -6.92],
-    ['R2-meter-I+', pins['R2.out'], -5.18, -1.026, 'k1', -7.17],
-    ['outlet-N-meter-I+', pins['J2.N'], -3.75, 1.34, 'k2', null],
-    ['PS1-N-meter-I+', pins['PS1.N'], -2.75, 1.74, 'ps1', null],
-  ]
-  taps.forEach(([name, start, tapX, startZ, flow, laneX]) => {
-    const end = port([tapX, railY, 2.58], [0, 0, 1], 0)
-    const guides = laneX !== null
-      ? guide([laneX, startZ], [laneX, 2.58], [tapX, 2.58])
-      : guide([tapX, startZ], [tapX, 2.58])
-    addCable(root, dynamic, name, start, end, guides, N, 'neutral', .03, flow)
-    const junction = new THREE.Mesh(new THREE.SphereGeometry(.065, 16, 12), new THREE.MeshStandardMaterial({ color: N, metalness: .22, roughness: .4 }))
-    junction.position.set(tapX, railY, 2.58)
+function connectAll(root, dynamic, pins) {
+  const { junctions, wires } = mainsHarness(pins)
+  for (const { from, to, start, end, guides, color, key, radius, flow } of wires) {
+    addCable(root, dynamic, from + '-' + to, start, end, guides, color, key, radius, flow)
+  }
+  for (const { position, color } of Object.values(junctions)) {
+    const junction = new THREE.Mesh(
+      new THREE.SphereGeometry(.079, 20, 12),
+      new THREE.MeshStandardMaterial({ color, roughness: .32, metalness: .18 }),
+    )
+    junction.position.set(...position)
     junction.castShadow = true
     root.add(junction)
-  })
-  addCable(root, dynamic, 'I+-to-HLW', iPlusRailB, pins['HLW.I+'], guide([-.56, .83]), N, 'neutral', .038)
-}
-
-function connectLowVoltage(root, dynamic, pins) {
-  const V = COLORS.power
-  const S = COLORS.signal
-  const y = .72
-  const g = (...points) => points.map(([x, z]) => [x, y, z])
-  const wire = (name, a, b, points, color = V, key = 'power', radius = .018) => addCable(root, dynamic, name, pins[a], pins[b], g(...points), color, key, radius)
-  // Shared rails are intentionally routed along the upper edge of the low-voltage zone.
-  wire('5V-meter', 'PS1.5V', 'HLW.5V', [[-1.3, 1.45], [.9, 1.45], [1.15, 1.35]])
-  wire('5V-temp', 'PS1.5V', 'NTA.5V', [[-1.25, 1.45], [4.1, 1.45], [4.85, 1.23]])
-  wire('5V-relay', 'PS1.5V', 'K.5V', [[-1.25, 1.45], [-1.35, 1.45], [-1.35, -1.5]])
-  wire('5V-cpu', 'PS1.5V', 'U2.5V', [[-1.2, 1.45], [1.2, 1.45], [1.2, -1.55], [2.39, -1.55]])
-  wire('GND-meter', 'PS1.GND', 'HLW.GND', [[-1.35, 1.68], [1.55, 1.68], [1.55, 1.82]])
-  wire('GND-temp', 'PS1.GND', 'NTA.GND', [[-1.45, 1.68], [4.25, 1.68], [4.87, .84]])
-  wire('GND-relay', 'PS1.GND', 'K.GND', [[-1.5, 1.68], [-1.62, 1.68], [-1.62, -1.0]])
-  wire('GND-cpu', 'PS1.GND', 'U2.GND', [[-1.55, 1.68], [1.75, 1.68], [1.75, 1.6], [2.39, 1.1]])
-  wire('GND-buzzer', 'PS1.GND', 'BZ.GND', [[-1.65, 1.68], [5.1, 1.68], [4.87, -1.25]])
-  wire('GND-uart', 'PS1.GND', 'J3.GND', [[-1.75, 1.68], [4.5, 1.68], [4.87, -.52]])
-  wire('HLW-TX', 'HLW.TX', 'U2.PA10', [[1.15, 1.08], [1.9, 1.08], [1.9, -.28], [2.39, -.28]], S, 'signal', .014)
-  wire('NTA-TX', 'NTA.TXD', 'U2.PB11', [[4.87, .84], [4.55, .84], [4.55, -.05], [2.39, -.05]], S, 'signal', .014)
-  wire('NTA-RX', 'NTA.RXD', 'U2.PB10', [[4.87, .64], [4.3, .64], [4.3, -.19], [2.39, -.19]], S, 'signal', .014)
-  wire('K1-drive', 'K.PB1', 'U2.PB1', [[-1.26, -1.15], [1.7, -1.15], [1.7, .18], [2.39, .18]], S, 'signal', .014)
-  wire('K2-drive', 'K.PB2', 'U2.PB2', [[-1.26, -.98], [1.86, -.98], [1.86, .04], [2.39, .04]], S, 'signal', .014)
-  wire('Buzzer-IO', 'BZ.IO', 'U2.PB0', [[4.87, -.32], [4.55, -.32], [4.55, .32], [2.39, .32]], S, 'signal', .014)
-  wire('UART-RX', 'J3.RXD', 'U2.PA2', [[4.87, -.15], [4.1, -.15], [4.1, .88], [2.39, .88]], S, 'signal', .014)
-  wire('UART-TX', 'J3.TXD', 'U2.PA3', [[4.87, -.34], [3.95, -.34], [3.95, .74], [2.39, .74]], S, 'signal', .014)
-  for (const [index, name] of ['ledGreen', 'ledYellow', 'ledRed'].entries()) {
-    wire(name + '-drive', 'U2.' + ['PB3', 'PB4', 'PB5'][index], name + '.A', [[2.39, .18 + index * .14], [1.55, .18 + index * .14], [1.55, -1.126 + index * .582]], S, 'signal', .014)
-    wire(name + '-return', name + '.K', 'U2.GND', [[-.25, -1.126 + index * .582], [-.25, 2.55], [2.1, 2.55], [2.1, 1.1]], V, 'ground', .014)
   }
+  connectLowVoltage(root, dynamic, pins, addCable)
 }
 
-function connectAll(root, dynamic, pins) {
-  connectStrong(root, dynamic, pins)
-  connectLowVoltage(root, dynamic, pins)
-}
-
-function createScene({ physical = {}, outputs = {} }) {
+function createScene() {
   const scene = new THREE.Scene()
   lighting(scene)
   makeGround(scene)
   const root = new THREE.Group()
   scene.add(root)
   const pins = {}
-  const dynamic = { cables: [], flowBeads: [], relayLamps: {}, leds: {}, buzzer: null }
+  const dynamic = { cables: [], flowBeads: [], phases: new Map(), relayLamps: {}, leds: {}, buzzer: null }
   addMains(root, pins, dynamic.relayLamps)
   addControl(root, pins, dynamic.leds)
   dynamic.buzzer = dynamic.leds.buzzer
@@ -173,21 +110,13 @@ function createScene({ physical = {}, outputs = {} }) {
 function updateScene(dynamic, physical = {}, outputs = {}, coreOnly = false) {
   const k1 = physical?.relays?.k1?.effective === true
   const k2 = physical?.relays?.k2?.effective === true
-  const supply = Number(physical?.sourceVoltageV) > 0
-  const probeFlow = physical?.topology?.probeBranch ?? k1
-  const loadFlow = physical?.topology?.loadBranch ?? k2
-  // The wiring colours stay legible in the overview. Only switched mains branches glow
-  // when the simulated relay is actually closed.
-  const active = { supply: supply && (probeFlow || loadFlow), k1: supply && probeFlow, k2: supply && loadFlow, ps1: supply }
+  const active = currentPaths(physical)
   dynamic.cables.forEach(mesh => {
     mesh.visible = !coreOnly || mesh.userData.core
-    mesh.material.color.setHex(mesh.userData.baseColor)
     const flowing = Boolean(mesh.userData.flow && active[mesh.userData.flow])
     mesh.userData.flowing = flowing
-    mesh.material.emissive?.setHex(flowing ? 0x704314 : 0x000000)
-    if (mesh.material.emissiveIntensity !== undefined) mesh.material.emissiveIntensity = flowing ? .58 : 0
+    mesh.material.emissiveIntensity = flowing ? .58 : 0
   })
-  dynamic.coreOnly = coreOnly
   const ledNames = ['ledGreen', 'ledYellow', 'ledRed']
   ledNames.forEach((name, index) => {
     const mesh = dynamic.leds[name]
@@ -232,7 +161,7 @@ export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation'
     renderer.toneMappingExposure = 1.05
     renderer.domElement.setAttribute('aria-label', '触安 V3.0 低矮三维器件仿真')
     host.replaceChildren(renderer.domElement)
-    const sceneData = createScene({ physical, outputs })
+    const sceneData = createScene()
     sceneRef.current = sceneData
     const camera = new THREE.OrthographicCamera(-8, 8, 3.2, -3.2, .1, 45)
     sceneData.scene.add(camera)
@@ -259,16 +188,15 @@ export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation'
     let frame = 0
     const animate = () => {
       frame = requestAnimationFrame(animate)
-      const time = performance.now() * .00038
+      const distance = performance.now() * .0016
       sceneData.dynamic.flowBeads.forEach(bead => {
-        const cable = bead.userData.cable
-        const flowing = cable.visible && cable.userData.flowing
-        bead.visible = flowing
-        bead.userData.halo.visible = flowing
+        const { cable, phase, length, offset, halo } = bead.userData
+        const travel = (distance - phase + pulseSpacing) % pulseSpacing + offset
+        const flowing = cable.visible && cable.userData.flowing && travel < length
+        bead.visible = halo.visible = flowing
         if (flowing) {
-          const t = (time + bead.userData.offset) % 1
-          bead.position.copy(cable.userData.curve.getPointAt(t))
-          bead.userData.halo.position.copy(bead.position)
+          cable.userData.curve.getPoint(travel / length, bead.position)
+          halo.position.copy(bead.position)
         }
       })
       controls.update()
