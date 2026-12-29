@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { addMains } from './rig/mains.js'
@@ -138,7 +138,67 @@ function updateScene(dynamic, physical = {}, outputs = {}, coreOnly = false) {
   }
 }
 
+const minHeight = 220
+
+function rigDimensions() {
+  return {
+    initial: window.innerWidth <= 560 ? 300 : window.innerWidth <= 900 ? 350 : 400,
+    max: Math.max(480, window.innerHeight - 80),
+  }
+}
+
+function useRigHeight() {
+  const drag = useRef(null)
+  const [{ initial, max }, setDimensions] = useState(rigDimensions)
+  const [custom, setCustom] = useState(null)
+  const clamp = value => Math.min(max, Math.max(minHeight, Math.round(value)))
+  const height = clamp(custom ?? initial)
+  useEffect(() => {
+    const resize = () => setDimensions(rigDimensions())
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+
+  const start = event => {
+    if (!event.isPrimary || event.button !== 0 || drag.current) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag.current = { id: event.pointerId, y: event.pageY, height }
+  }
+  const move = event => {
+    const origin = drag.current
+    if (origin?.id !== event.pointerId) return
+    setCustom(clamp(origin.height + event.pageY - origin.y))
+  }
+  const stop = event => {
+    if (drag.current?.id === event.pointerId) drag.current = null
+  }
+  const keyDown = event => {
+    const step = event.shiftKey ? 50 : 10
+    switch (event.key) {
+      case 'ArrowUp': setCustom(clamp(height - step)); break
+      case 'ArrowDown': setCustom(clamp(height + step)); break
+      case 'Home': setCustom(minHeight); break
+      case 'End': setCustom(max); break
+      case 'Enter': setCustom(null); break
+      default: return
+    }
+    event.preventDefault()
+  }
+  return {
+    height,
+    handle: {
+      'aria-valuemin': minHeight, 'aria-valuemax': max,
+      'aria-valuenow': height, 'aria-valuetext': height + ' 像素',
+      onPointerDown: start, onPointerMove: move, onPointerUp: stop,
+      onPointerCancel: stop, onLostPointerCapture: stop,
+      onKeyDown: keyDown, onDoubleClick: () => setCustom(null),
+    },
+  }
+}
+
 export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation' }) {
+  const canvasId = useId()
+  const { height, handle } = useRigHeight()
   const hostRef = useRef(null)
   const sceneRef = useRef(null)
   const viewRef = useRef(null)
@@ -229,8 +289,8 @@ export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation'
     view.camera.zoom = Math.min(view.controls.maxZoom, Math.max(view.controls.minZoom, view.camera.zoom * factor))
     view.camera.updateProjectionMatrix()
   }
-  return <div className="og-rig-3d" role="group" aria-label="触安 V3.0 三维器件仿真">
-    <div className="og-rig-canvas" ref={hostRef} />
+  return <div className="og-rig-3d" role="group" aria-label="触安 V3.0 三维器件仿真" style={{ height }}>
+    <div id={canvasId} className="og-rig-canvas" ref={hostRef} />
     <button type="button" className={`og-rig-core-toggle ${coreOnly ? 'is-active' : ''}`} aria-pressed={coreOnly}
       aria-label={coreOnly ? '显示全部模块接线' : '仅显示核心高压接线'}
       onClick={() => setCoreOnly(value => !value)}>{coreOnly ? '显示全部接线' : '仅看核心高压'}</button>
@@ -241,7 +301,10 @@ export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation'
       <button type="button" className="og-rig-preset" onClick={() => viewRef.current?.reset()} aria-label="复位视角">复位</button>
     </div>
     {coreOnly && <span className="og-rig-flow-legend"><i aria-hidden="true" />I+ 回流 · R1 ∥ R2 · 光点表示电流</span>}
-    <span className="og-rig-hint">拖拽旋转 · 滚轮缩放 · 端子与引脚已显示</span>
+    <span className="og-rig-hint">拖拽旋转 · 滚轮缩放 · 拖动底边调高度</span>
+    <div className="og-rig-resize" role="separator" tabIndex={0} aria-orientation="horizontal"
+      aria-label="调整演示区高度" aria-controls={canvasId}
+      title="上下拖动调整高度，双击恢复默认高度" {...handle} />
   </div>
 }
 
