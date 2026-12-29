@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { addMains } from './rig/mains.js'
 import { addControl } from './rig/control.js'
 import { cableGeometry, cableCurve, port } from './rig/connectors.js'
+import { rigView } from './rig/view.js'
 
 const COLORS = Object.freeze({
   mainsL: 0xb74747,
@@ -159,7 +160,6 @@ function createScene({ physical = {}, outputs = {} }) {
   lighting(scene)
   makeGround(scene)
   const root = new THREE.Group()
-  root.rotation.y = -.08
   scene.add(root)
   const pins = {}
   const dynamic = { cables: [], flowBeads: [], relayLamps: {}, leds: {}, buzzer: null }
@@ -235,8 +235,6 @@ export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation'
     const sceneData = createScene({ physical, outputs })
     sceneRef.current = sceneData
     const camera = new THREE.OrthographicCamera(-8, 8, 3.2, -3.2, .1, 45)
-    camera.position.set(-.15, 15, 10.5)
-    camera.lookAt(-.15, 0, .25)
     sceneData.scene.add(camera)
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.enableDamping = true
@@ -244,22 +242,14 @@ export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation'
     controls.enablePan = false
     controls.minZoom = .66
     controls.maxZoom = 2.4
-    controls.minPolarAngle = .38
-    controls.maxPolarAngle = 1.32
-    controls.target.set(-.15, 0, .25)
-    controls.update()
     controls.zoomToCursor = true
-    viewRef.current = { camera, controls }
+    const view = rigView(controls, new THREE.Box3().setFromObject(sceneData.root))
+    viewRef.current = view
     const resize = () => {
-      const width = Math.max(320, host.clientWidth)
-      const height = Math.max(220, host.clientHeight)
-      const aspect = width / height
-      const view = 3.0
-      camera.left = -view * aspect
-      camera.right = view * aspect
-      camera.top = view
-      camera.bottom = -view
-      camera.updateProjectionMatrix()
+      const width = host.clientWidth
+      const height = host.clientHeight
+      if (!width || !height) return
+      view.resize(width, height)
       renderer.setSize(width, height, false)
       renderer.render(sceneData.scene, camera)
     }
@@ -311,16 +301,7 @@ export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation'
     view.camera.zoom = Math.min(view.controls.maxZoom, Math.max(view.controls.minZoom, view.camera.zoom * factor))
     view.camera.updateProjectionMatrix()
   }
-  const resetView = () => {
-    const view = viewRef.current
-    if (!view) return
-    view.camera.position.set(-.15, 15, 10.5)
-    view.camera.zoom = 1
-    view.controls.target.set(-.15, 0, .25)
-    view.controls.update()
-    view.camera.updateProjectionMatrix()
-  }
-  return <div className="og-rig-3d" role="img" aria-label="触安 V3.0 三维器件仿真">
+  return <div className="og-rig-3d" role="group" aria-label="触安 V3.0 三维器件仿真">
     <div className="og-rig-canvas" ref={hostRef} />
     <button type="button" className={`og-rig-core-toggle ${coreOnly ? 'is-active' : ''}`} aria-pressed={coreOnly}
       aria-label={coreOnly ? '显示全部模块接线' : '仅显示核心高压接线'}
@@ -328,7 +309,8 @@ export function PhysicalRig3D({ physical = {}, outputs = {}, mode = 'simulation'
     <div className="og-rig-tools" aria-label="三维视角控制">
       <button type="button" onClick={() => changeZoom(1.18)} aria-label="放大">+</button>
       <button type="button" onClick={() => changeZoom(.85)} aria-label="缩小">−</button>
-      <button type="button" onClick={resetView} aria-label="复位视角">复位</button>
+      <button type="button" className="og-rig-preset" onClick={() => viewRef.current?.overhead()} aria-label="俯视">俯视</button>
+      <button type="button" className="og-rig-preset" onClick={() => viewRef.current?.reset()} aria-label="复位视角">复位</button>
     </div>
     {coreOnly && <span className="og-rig-flow-legend"><i aria-hidden="true" />I+ 回流 · R1 ∥ R2 · 光点表示电流</span>}
     <span className="og-rig-hint">拖拽旋转 · 滚轮缩放 · 端子与引脚已显示</span>
