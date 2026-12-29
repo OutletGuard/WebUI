@@ -9,6 +9,7 @@ import { Activity, Cable, ChartNoAxesCombined, ChevronRight, CircleHelp, House, 
   Plug2, Power, Settings2, ShieldAlert, ShieldCheck, Thermometer, Unplug, Zap } from 'lucide-react'
 import { Trend } from './Trend'
 import { SettingsPanel } from './SettingsPanel'
+import { mobileImpedanceLabel } from './fieldMapping'
 
 function Lens({ children, className = '', radius, container }) {
   return <div className={'lens ' + className}>
@@ -47,7 +48,7 @@ function ConnectionGuide({ supported, mode, boot, onConnect }) {
   </div>
 }
 
-function Overview({ current, connected, load, setLoad, rows, goTrend, probe, health, operating, impedanceOhm, noDrop }) {
+function Overview({ current, connected, load, setLoad, rows, goTrend, probe, health, operating, impedanceOhm }) {
   const Badge = !connected ? Unplug : probe ? Activity : health === 'critical' || operating === 'thermal_risk' ? ShieldAlert : load ? ShieldCheck : ShieldAlert
   const text = !connected ? '设备未连接' : probe ? '正在检测' : health === 'critical' ? '风险较高' : operating === 'thermal_risk' ? '温升异常' : health === 'degraded' ? '建议检查' : health === 'watch' ? '持续观察' : health === 'unknown' ? '数据待确认' : operating === 'high_load' ? '大负载运行' : load ? '运行正常' : '供电已关闭'
   const detail = !connected ? '连接设备后查看实时状态'
@@ -60,12 +61,10 @@ function Overview({ current, connected, load, setLoad, rows, goTrend, probe, hea
       <Badge size={58} strokeWidth={1.8}/>
       <h2>{text}</h2>
       <div>{detail}</div>
-      {noDrop ? <small className="mobile-impedance">接触阻抗参考 0.000 Ω · 未检出压降</small>
-        : Number.isFinite(impedanceOhm) && <small className="mobile-impedance">接触阻抗参考 {impedanceOhm.toFixed(3)} Ω</small>}
     </div>
     <Card className="readings">
       <div className="flex two">
-        <div><div className="flex"><Activity size={18}/>阻抗增量</div><b>{Number.isFinite(current.deltaR) ? current.deltaR.toFixed(3) : '—'}</b> <small>Ω</small></div>
+        <div><div className="flex"><Activity size={18}/>接触阻抗</div><b>{mobileImpedanceLabel(impedanceOhm)}</b> <small>Ω</small></div>
         <div><div className="flex"><Thermometer size={18}/>插座温度</div><b>{Number.isFinite(current.t) ? current.t.toFixed(1) : '—'}</b> <small>°C</small></div>
       </div>
     </Card>
@@ -88,7 +87,7 @@ function Overview({ current, connected, load, setLoad, rows, goTrend, probe, hea
 }
 
 export function Phone({ current, rows, connected, paused, load, setLoad, probe, onSettings, events,
-  mode = 'simulation', supported = false, onConnect, health = 'unknown', operating = 'unknown', impedanceOhm, noDrop,
+  mode = 'simulation', supported = false, onConnect, health = 'unknown', operating = 'unknown', impedanceOhm,
   config, onSaveConfig, onSyncTime, settingsPending = false, settingsSaved = true, boot }) {
   const container = useRef(null)
   const [page, setPage] = useState('home')
@@ -106,7 +105,7 @@ export function Phone({ current, rows, connected, paused, load, setLoad, probe, 
           </Lens>
         </div>
         {page === 'home' ? connected
-          ? <Overview {...{ current, connected, load, setLoad, probe, rows, health, operating, impedanceOhm, noDrop }} goTrend={() => setPage('trend')}/>
+          ? <Overview {...{ current, connected, load, setLoad, probe, rows, health, operating, impedanceOhm }} goTrend={() => setPage('trend')}/>
           : <ConnectionGuide {...{ supported, mode, boot, onConnect }}/>
           : page === 'trend'
             ? <div className="trend-page">

@@ -19,6 +19,14 @@ export function fieldBoolean(fields, keys) {
   return undefined
 }
 
+export function telemetryTemperatureC(fields) {
+  if (fieldBoolean(fields, ['TEMP_VALID', 'TEMP_OK']) === false) return undefined
+  const tenths = fieldNumber(fields, ['T_X10', 'TEMP_X10'])
+  // The host sends INT16_MIN when the temperature probe has no reading.
+  if (tenths !== undefined) return tenths === -32768 ? undefined : tenths / 10
+  return fieldNumber(fields, ['TEMP', 'TEMPERATURE_C'])
+}
+
 export function fieldText(fields, keys, fallback) {
   for (const key of keys) if (fields[key] !== undefined) return String(fields[key])
   return fallback
@@ -32,6 +40,24 @@ export function meterStatus(online, error, boot) {
     P_STALE: '功率更新超时', NO_FRAME: '通信超时', CAL_INVALID: '校准异常',
     V_INVALID: '电压无效', P_INVALID: '功率无效', P_UNCERTAIN: '功率待确认',
   })[error] ?? '计量异常'
+}
+
+// Mobile display only. Midpoints go to the higher of the 0/5/10/15 Ω levels.
+function mobileImpedanceLevel(ohms) {
+  if (!Number.isFinite(ohms) || ohms < 0) return undefined
+  return Math.min(15, Math.round(ohms / 5) * 5)
+}
+
+export function mobileImpedanceLabel(ohms) {
+  const level = mobileImpedanceLevel(ohms)
+  return level === undefined ? '—' : `≈ ${level}`
+}
+
+export function mobileHealthGrade({ health, operating, impedanceOhm, sensorsReady, fault }) {
+  if (fault) return 'critical'
+  if (health === 'watch' && sensorsReady && mobileImpedanceLevel(impedanceOhm) === 0 &&
+      (operating === 'normal_load' || operating === 'idle')) return 'healthy'
+  return health
 }
 
 export function isNoDropResult(fields) {
